@@ -167,6 +167,27 @@ export class OwnerStore{
    }finally{for(const suffix of ['', '-wal','-shm'])try{await unlink(temp+suffix);}catch(error){if(error.code!=='ENOENT')throw error;}}
   })().finally(()=>{this.backupPromise=null;});return this.backupPromise;
  }
+ *exportHistoryChunks(){
+  this.assert();
+  if(this.path===':memory:'){yield JSON.stringify(this.exportHistory());return;}
+  const reader=new DatabaseSync(this.path,{readOnly:true});
+  try{
+   reader.exec('BEGIN');
+   const baseline=reader.prepare("SELECT value FROM meta WHERE key='legacyVisitBaseline'").get();
+   const header={format:'ravelfront-owner-history',version:1,exportedAt:this.now(),legacyVisitBaseline:baseline?parse(baseline.value):0};
+   yield JSON.stringify(header).slice(0,-1)+',"tables":{';
+   for(const [index,table] of HISTORY_TABLES.entries()){
+    yield (index?',':'')+JSON.stringify(table)+':[';
+    let chunk='',first=true;
+    for(const row of reader.prepare('SELECT * FROM '+table).iterate()){
+     chunk+=(first?'':',')+JSON.stringify(row);first=false;
+     if(chunk.length>=32768){yield chunk;chunk='';}
+    }
+    yield chunk+']';
+   }
+   yield '}}';
+  }finally{reader.close();}
+ }
  exportHistory(){this.assert();return {format:'ravelfront-owner-history',version:1,exportedAt:this.now(),legacyVisitBaseline:this.meta('legacyVisitBaseline',0),tables:Object.fromEntries(HISTORY_TABLES.map(t=>[t,this.all(`SELECT * FROM ${t}`)]))};}
  mergeHistory(value,apply=false){
   if(value?.format!=='ravelfront-owner-history'||value.version!==1||!value.tables||Object.keys(value.tables).some(k=>!HISTORY_TABLES.includes(k)))throw Error('Choose a Ravelfront owner history export');
