@@ -1,6 +1,7 @@
 import {OwnerMatchService} from './owner-match.js';
 import {randomBytes,randomUUID,scryptSync,timingSafeEqual,createHash} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
+import {open} from 'node:fs/promises';
+import {pipeline} from 'node:stream/promises';
 import {OwnerStore,OWNER_MODES,ownerDefaults,ownerMode} from './owner-store.js';
 import {rankPublicPlayers} from './leaderboards.js';
 const WINDOW=30*60_000,DAY=86400000;
@@ -194,8 +195,13 @@ export class OwnerService {
    if(route==='/owner/players'){json(res,200,this.players(body),origin);return;}
    if(route==='/owner/history'){json(res,200,this.db.history(body.type,body),origin);return;}
    if(route==='/owner/action'&&req.method==='POST'){json(res,200,await this.action(req,body),origin);return;}
-   if(route==='/owner/export'&&req.method==='POST'){const data=body.type==='backup'?this.db.exportHistory():this.db.history(body.type,{...body,limit:200});this.audit(req,body,'export','Exported '+(body.type||'history'));json(res,200,data,origin);return;}
-   if(route==='/owner/backup'&&req.method==='POST'){const info=await this.db.createBackup(),bytes=await readFile(info.path);res.writeHead(200,{'Content-Type':'application/vnd.sqlite3','Content-Disposition':'attachment; filename="'+info.name+'"','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin'});res.end(bytes);return;}
+   if(route==='/owner/export'&&req.method==='POST'){if(body.type==='backup'){
+    this.audit(req,body,'export','Exported backup');
+    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Access-Control-Allow-Origin':origin,'Vary':'Origin'});
+    await pipeline(this.db.exportHistoryChunks(),res);return;
+   }
+   const data=this.db.history(body.type,{...body,limit:200});this.audit(req,body,'export','Exported '+(body.type||'history'));json(res,200,data,origin);return;}
+   if(route==='/owner/backup'&&req.method==='POST'){const info=await this.db.createBackup(),file=await open(info.path);res.writeHead(200,{'Content-Type':'application/vnd.sqlite3','Content-Disposition':'attachment; filename="'+info.name+'"','Cache-Control':'no-store','Access-Control-Allow-Origin':origin,'Vary':'Origin'});await pipeline(file.createReadStream(),res);return;}
    if(route==='/owner/import'&&req.method==='POST'){if(body.apply&&body.confirm!=='MERGE HISTORY')throw Error('Type MERGE HISTORY to confirm');const result=this.db.mergeHistory(body.backup,body.apply===true);if(body.apply===true)this.audit(req,body,'history-merge-confirmed','Owner confirmed append-only history merge','',result);json(res,200,result,origin);return;}
    if(route==='/owner/requests'&&req.method==='POST'){
     const store=relay.parties?.store;if(!store)throw Error('Feature inbox unavailable');let data;
@@ -209,7 +215,7 @@ export class OwnerService {
     if(!relay.mapStore||typeof body.bytes!=='string'||!/^[A-Za-z0-9+/]*={0,2}$/.test(body.bytes))throw Error('Invalid model upload');const asset=await relay.mapStore.upload(Buffer.from(body.bytes,'base64'),body);this.audit(req,body,'map-asset','Imported map model',asset.id||'',{name:clean(body.name,120)});json(res,200,{asset},origin);return;
    }
    json(res,404,{error:'Not found'},origin);
-  }catch(error){json(res,error.status||400,{error:error instanceof SyntaxError?'Invalid JSON request':clean(error.message||'Invalid request',300)},origin);}
+  }catch(error){if(res.headersSent||res.destroyed){res.destroy();return;}json(res,error.status||400,{error:error instanceof SyntaxError?'Invalid JSON request':clean(error.message||'Invalid request',300)},origin);}
  }
  async close(){clearInterval(this.timer);if(this.db.db){this.systemEvent('shutdown','Relay stopped cleanly');await this.db.close();}}
 }
