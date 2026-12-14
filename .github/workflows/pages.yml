@@ -1608,7 +1608,7 @@ jobs:
           import assert from 'node:assert/strict';
           const sha=process.env.GITHUB_SHA;
           for(let i=0;i<60;i++){
-            const [front,health]=await Promise.all([fetch('https://zl-2.github.io/yolk-yard/version.json?t='+Date.now()).then(r=>r.json()),fetch('https://yolk-yard-relay.onrender.com/health').then(r=>r.json())]);
+            const [front,health]=await Promise.all([fetch('https://zl-2.github.io/yolk-yard/version.json?t='+Date.now()).then(r=>r.json()),fetch('https://ravelfront-disk-recovery.onrender.com/health').then(r=>r.json())]);
             if(front.build===sha&&health.build===sha&&health.socialAvailable){assert.equal(health.iconVoting?.winner,'Jim McLaughlin');assert.equal(health.iconVoting?.nominationClosed,true);assert.equal(health.iconVoting?.available,true);assert.deepEqual(health.iconVoting?.categories,['pickaxe','wrap','back','glider','trail']);console.log('PASS exact website/relay build, closed original vote and five-part Jim bundle ballot',sha);process.exit(0);}
             await new Promise(r=>setTimeout(r,5000));
           }
