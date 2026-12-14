@@ -34,30 +34,14 @@ jobs:
             echo 'Gameplay changes must use the full release workflow.'
             exit 1
           fi
-      - name: Verify the relay-only repair against the deployed game
+      - name: Check the published gameplay and recovered relay
         run: |
           published=$(curl -fsSL --retry 3 https://zl-2.github.io/yolk-yard/version.json | jq -er '.build | select(test("^[0-9a-f]{40}$"))')
-          if git diff --name-only "$published" HEAD | grep -Ev '^(index\.html|public/network-config\.js|public/(room-test|server-check)\.(html|js)|\.github/workflows/(publish-room-test|pages)\.yml)
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: node --check public/room-test.js && node --check public/server-check.js
-      - run: npm run build
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
-      - uses: actions/deploy-pages@v4
-        id: deployment
-; then
-            echo 'Gameplay changes require the full release workflow.'
-            exit 1
-          fi
-          git diff "$published" HEAD -- index.html | grep -E '^[+-][^+-]' | sed 's/yolk-yard-relay\.onrender\.com/ravelfront-disk-recovery.onrender.com/g; s/^[+-]//' | sort | uniq -u > /tmp/other-index-changes
-          test ! -s /tmp/other-index-changes
-          grep -Fq 'wss://ravelfront-disk-recovery.onrender.com/game' public/network-config.js
-          grep -Fq 'wss://ravelfront-disk-recovery.onrender.com' index.html
+          git diff --name-only "$published" HEAD > /tmp/release-files
+          if grep -Ev '^(index\.html|public/network-config\.js|public/(room-test|server-check)\.(html|js)|\.github/workflows/(publish-room-test|pages)\.yml)$' /tmp/release-files; then exit 1; fi
+          for file in index.html public/network-config.js; do
+            git show "$published:$file" | sed 's/yolk-yard-relay\.onrender\.com/ravelfront-disk-recovery.onrender.com/g' | cmp - "$file"
+          done
       - uses: actions/setup-node@v4
         with:
           node-version: 24
