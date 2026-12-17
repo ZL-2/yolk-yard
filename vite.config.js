@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process';
 import {readFileSync} from "node:fs";
 import {VERSION} from "./src/data.js";
 import { defineConfig } from "vite";
@@ -13,7 +14,8 @@ export default defineConfig(async ({ command }) => {
     if (response.ok) previous = await response.json();
     else if (response.status !== 404) throw new Error(`Cannot read published release history: ${response.status}`);
   }
-  const history = migrateReleaseBranding(nextReleaseHistory(build, RELEASE_NOTES, previous));
+  const showcaseOnly = previous && execFileSync('git',['log','-1','--format=%s'],{encoding:'utf8'}).trim()==='Add classroom presenter mode [silent showcase]';
+  const history = showcaseOnly ? {...previous,build} : migrateReleaseBranding(nextReleaseHistory(build, RELEASE_NOTES, previous));
   const version = JSON.stringify({ build, protocol:VERSION, appVersion:JSON.parse(readFileSync(new URL("./package.json",import.meta.url),"utf8")).version, release: history.releases[0].number });
   return {
     base: "./",

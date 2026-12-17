@@ -576,6 +576,21 @@ function settingsMenu() {
   );
   bindingEditor=new KeybindEditor(dialog.querySelector(".keybind-list"),settings.keybinds,bindings=>{settings.keybinds=bindings;keys.clear();queuedActions.clear();input.fire=input.aim=false;save("yolk-settings",settings);});
   arrangeSettings(dialog);
+  if(screen==='menu' && developerChatToken()){
+    const launch=document.createElement('button');
+    launch.type='button';launch.className='primary';launch.textContent='Presenter Mode';
+    dialog.querySelector('#settings-panel-video').prepend(launch);
+    launch.onclick=async()=>{
+      launch.disabled=true;
+      try{
+        const {present}=await import('./presenter.js');
+        if(!launch.isConnected||!dialog.open||screen!=='menu'||!developerChatToken())return;
+        presenting=true;
+        present(()=>{presenting=false;keys.clear();lastTime=performance.now()});
+      }catch(err){presenting=false;console.error(err);launch.textContent='Retry Presenter Mode'}
+      finally{launch.disabled=false}
+    };
+  }
 }
 function loadoutMenu() {
   modal(
@@ -2255,7 +2270,9 @@ const performanceHUD=new PerformanceHUD(document.body);
 const lobbyStatus=new LobbyStatus();
 const snapshotTimes=new WeakMap(),framePacer=new FramePacer();
 const publicJoinNotice=new PublicJoinNotice(async event=>{if(screen!=='menu'||state)return;if(await partyRequest('queue',{targetPublic:event.code,targetMatch:event.matchId})){dialog.close();dialogType='';publicJoinNotice.events=[];renderMenu();}});
+let presenting=false;
 function loop(now) {
+  if(presenting){lastTime=now;requestAnimationFrame(loop);return;}
   const frameCpuStarted=performance.now();
   if(screen==='editor'||screen==='campaign'){lastTime=now;requestAnimationFrame(loop);return;}
   lobbyStatus.update(now,now-lastTime,net,screen);
