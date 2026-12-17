@@ -41,7 +41,7 @@ jobs:
           node -e "require('assert').deepStrictEqual(require('./dist/release-history.json').releases,require('/tmp/live.json').releases)"
           npx playwright install chromium
           # Test-only entry in a separate output directory, never uploaded.
-          sed -i '/view = new View(.*settings);/a\  presenting=true; import("./presenter.js").then(m=>m.present(()=>{}, {view,profile})); return;' src/main.js
+          sed -i '/view = new View(.*settings);/a\  presenting=true; setTimeout(()=>import("./presenter.js").then(m=>m.present(()=>{}, {view,profile})),100);' src/main.js
           npx vite build --outDir classroom-test
           git restore src/main.js
           npx vite preview --outDir classroom-test --port 4173 &
