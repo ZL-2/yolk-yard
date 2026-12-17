@@ -1,0 +1,82 @@
+name: Publish isolated classroom showcase
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-presenter.yml]
+permissions:
+  contents: read
+  actions: read
+  pages: write
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages-publish
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify isolated presenter patch against live Pages code
+        run: |
+          base=898a6d76fd5a06a36d76080ca2b72e481ebcc085
+          test "$(curl -fsSL --retry 3 https://zl-2.github.io/yolk-yard/version.json | jq -r .build)" = "$base"
+          test "$(git rev-parse HEAD^)" = "5a0bd7aba57eea1ef3d114c87c5d0a171bd6639e"
+          git restore --source="$base" --worktree server
+          git diff --name-only "$base" > /tmp/files
+          if grep -Ev '^(src/(main|presenter)\.js|vite\.config\.js|\.github/workflows/publish-presenter\.yml)$' /tmp/files; then exit 1; fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node --check src/main.js && node --check src/presenter.js && npm run build
+      - name: Check release history and browser interaction
+        run: |
+          curl -fsSL --retry 3 https://zl-2.github.io/yolk-yard/release-history.json > /tmp/live.json
+          node -e "require('assert').deepStrictEqual(require('./dist/release-history.json').releases,require('/tmp/live.json').releases)"
+          npx playwright install chromium
+          npm run preview -- --port 4173 &
+          sleep 4
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const browser=await chromium.launch({args:['--enable-unsafe-swiftshader']});
+          const page=await browser.newPage();
+          page.on('pageerror',e=>console.error(e));
+          await page.goto('http://localhost:4173/');
+          const file=fs.readdirSync('dist/assets').find(x=>/^presenter-.*\.js$/.test(x));
+          await page.evaluate(async f=>{const mod=await import('/assets/'+f);Object.values(mod).find(x=>typeof x==='function')(()=>{})},file);
+          for(let i=0;i<7;i++){
+            console.log(await page.locator('#rfshow h1').innerText());
+            if(i===3){await page.keyboard.press('b');assert.match(await page.locator('#rfshow output').innerText(),/8 pieces/)}
+            await page.keyboard.press('ArrowRight');
+          }
+          assert.equal(await page.locator('#rfshow').count(),0);
+          await browser.close();
+          JS
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+          name: pages-${{ github.run_attempt }}
+      - name: Wait for the Pages artifact to be indexed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: pages-${{ github.run_attempt }}
+        run: |
+          for attempt in {1..20}; do
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT_NAME" --jq '.total_count') || count=0
+            if [ "$count" = 1 ]; then exit 0; fi
+            sleep 3
+          done
+          exit 1
+      - uses: actions/deploy-pages@v4
+        id: deployment
+        with:
+          artifact_name: pages-${{ github.run_attempt }}
