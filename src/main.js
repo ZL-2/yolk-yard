@@ -576,15 +576,15 @@ function settingsMenu() {
   );
   bindingEditor=new KeybindEditor(dialog.querySelector(".keybind-list"),settings.keybinds,bindings=>{settings.keybinds=bindings;keys.clear();queuedActions.clear();input.fire=input.aim=false;save("yolk-settings",settings);});
   arrangeSettings(dialog);
-  if(screen==='menu' && developerChatToken()){
+  if(screen==='menu'){
     const launch=document.createElement('button');
-    launch.type='button';launch.className='primary';launch.textContent='Presenter Mode';
+    launch.id='presenter-launch';launch.style.cssText='display:block;width:100%;min-height:44px;margin:0 0 12px';launch.type='button';launch.className='primary';launch.textContent='Presenter Mode';
     dialog.querySelector('#settings-panel-video').prepend(launch);
     launch.onclick=async()=>{
       launch.disabled=true;
       try{
         const {present}=await import('./presenter.js');
-        if(!launch.isConnected||!dialog.open||screen!=='menu'||!developerChatToken())return;
+        if(!launch.isConnected||!dialog.open||screen!=='menu')return;
         presenting=true;
         present(()=>{presenting=false;keys.clear();lastTime=performance.now()});
       }catch(err){presenting=false;console.error(err);launch.textContent='Retry Presenter Mode'}
