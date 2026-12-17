@@ -75,7 +75,7 @@ export function present(onExit,{view,profile}){
  const saved={settings:view.settings,ownerCamera:view.ownerCamera,buildMap:view.buildMap,cinematic:view.cinematic};
  const wasFull=!!document.fullscreenElement,held=new Set(),events=new AbortController();
  let index=0,site=0,t=0,last=0,raf,paused=false,closed=false,seq=0,angle=0,pitch=-.12,drag=null,script='',start=0,slot=1,piece='ramp',pending=false,jump=false,delay=.35,history=[],orbit=true,ready=false,clean=false,zoom=1,acc=0;
- function status(s){$('output').textContent=s}
+ function status(s){if($('output').textContent!==s)$('output').textContent=s}
  function button(label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=fn;$('article').append(b)}
  function run(name){script=name;start=t;paused=false;$('#pause').textContent='Pause'}
  function resetActor(){
@@ -137,13 +137,13 @@ export function present(onExit,{view,profile}){
   let forward=+held.has('w')-held.has('s'),strafe=+held.has('d')-held.has('a');
   if(route){
    if(u>.65&&u<.68&&!sim.builds.length){piece='ramp';pending=true}
-   if(u>1.25&&u<2.7){forward=1;status('02   /   Move forward')}
+   if(u>1.25&&u<2.7){forward=1;if(u<1.28)status('02   /   Move forward')}
    if(u>2.75){slot=2;script='';status('03   /   Scatter equipped • WASD to move • Drag to look • Space to jump')}
   }
   if(raceMode)strafe=Math.cos(u*2.2);
   if(Math.hypot(player.x-places[site].x,player.z-places[site].z)>19||player.y<-.5){resetActor();status('Back at the checkpoint')}
   const before=sim.builds.length;
-  sim.setInput(player.id,{seq:++seq,yaw:angle,pitch,forward,strafe,jump,slot,swapSlot:-1,perspective:'third',viewBlend:1,buildMode:pending,buildType:piece,buildMaterial:'wood',buildRotation:0,fire:pending});
+  sim.setInput(player.id,{seq:++seq,yaw:orbit?0:angle,pitch,forward,strafe,jump,slot,swapSlot:-1,perspective:'third',viewBlend:1,buildMode:pending,buildType:piece,buildMaterial:'wood',buildRotation:0,fire:pending});
   sim.tick(dt);
   if(pending)status(sim.builds.length>before?'Placed '+piece+' • '+sim.builds.length+' built':'Move a step and try another angle');
   jump=pending=false;
@@ -151,18 +151,19 @@ export function present(onExit,{view,profile}){
  function frame(now){
   if(closed)return;
   try{
+   if(ready&&now-last<15.5){raf=requestAnimationFrame(frame);return}
    const dt=Math.min(.067,(now-last)/1000);last=now;
    if(!paused&&ready){acc+=dt;while(acc>=1/60){step();acc-=1/60}}
    const state=sim.snapshot(),p=state.players.find(o=>o.id===player.id),u=t-start;
    p.perspective='third';state.royale.practice=false;
    if(index===4){
-    if(!paused)history.push({t,p:{...p}});
+    if(!paused||!history.length)history.push({t,p:{...p}});
     while(history.length>1&&history[1].t<=t-delay)history.shift();
     const echo={...(history[0]?.p||p),id:'echo',name:'Remote',z:(history[0]?.p||p).z-2.5};
     echo.y=groundAt(map,echo.x,echo.z);state.players.push(echo);
     $('section').textContent='Near • You     /     Far • Remote';
    }
-   if(index===3)$('section').textContent=sim.builds.length+' built   /   '+['Pickaxe','Sprinter','Scatter'][slot];
+   if(index===3){const line=sim.builds.length+' built   /   '+['Pickaxe','Sprinter','Scatter'][slot];if($('section').textContent!==line)$('section').textContent=line}
    view.ownerCamera=null;
    if(orbit){
     const fly=script==='fly',raceMode=index===4;
