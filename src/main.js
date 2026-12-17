@@ -586,7 +586,7 @@ function settingsMenu() {
         const {present}=await import('./presenter.js');
         if(!launch.isConnected||!dialog.open||screen!=='menu'||!developerChatToken())return;
         presenting=true;
-        present(()=>{presenting=false;keys.clear();lastTime=performance.now()});
+        present(()=>{presenting=false;keys.clear();lastTime=performance.now()},{view,profile});
       }catch(err){presenting=false;console.error(err);launch.textContent='Retry Presenter Mode'}
       finally{launch.disabled=false}
     };

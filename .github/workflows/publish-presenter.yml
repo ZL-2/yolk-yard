@@ -23,10 +23,8 @@ jobs:
           fetch-depth: 0
       - name: Verify isolated presenter patch against live Pages code
         run: |
-          base=5f322eb7a5a952e804bd26ac3bc80015b29e39c9
-          live=$(curl -fsSL --retry 3 https://zl-2.github.io/yolk-yard/version.json | jq -r .build)
-          test "$live" = "$base" || test "$live" = "970c5e44658d14c6c6c4f6f6403cfd3227b544da"
-          test "$(git rev-parse HEAD^)" = "970c5e44658d14c6c6c4f6f6403cfd3227b544da"
+          base=65b1256d01387d4f0567d4a7c618b5d7439e8594
+          test "$(curl -fsSL --retry 3 https://zl-2.github.io/yolk-yard/version.json | jq -r .build)" = "$base"
           git restore --source=898a6d76fd5a06a36d76080ca2b72e481ebcc085 --worktree server
           git diff --exit-code "$base" HEAD -- server
           git diff --name-only "$base" HEAD > /tmp/files
@@ -42,7 +40,11 @@ jobs:
           curl -fsSL --retry 3 https://zl-2.github.io/yolk-yard/release-history.json > /tmp/live.json
           node -e "require('assert').deepStrictEqual(require('./dist/release-history.json').releases,require('/tmp/live.json').releases)"
           npx playwright install chromium
-          npm run preview -- --port 4173 &
+          # Test-only entry in a separate output directory, never uploaded.
+          sed -i '/view = new View(.*settings);/a\  presenting=true; import("./presenter.js").then(m=>m.present(()=>{}, {view,profile})); return;' src/main.js
+          npx vite build --outDir classroom-test
+          git restore src/main.js
+          npx vite preview --outDir classroom-test --port 4173 &
           sleep 4
           node --input-type=module <<'JS'
           import {chromium} from 'playwright';
@@ -52,11 +54,12 @@ jobs:
           const page=await browser.newPage();
           page.on('pageerror',e=>console.error(e));
           await page.goto('http://localhost:4173/');
-          const file=fs.readdirSync('dist/assets').find(x=>/^presenter-.*\.js$/.test(x));
-          await page.evaluate(async f=>{const mod=await import('/assets/'+f);Object.values(mod).find(x=>typeof x==='function')(()=>{})},file);
+          page.setDefaultTimeout(90000);
+          await page.waitForFunction(()=>document.querySelector('#rfshow aside')?.style.opacity==='0');
           for(let i=0;i<7;i++){
             console.log(await page.locator('#rfshow h1').innerText());
-            if(i===3){await page.keyboard.press('b');assert.match(await page.locator('#rfshow output').innerText(),/8 pieces/)}
+            if(i===3)await page.waitForFunction(()=>/^[1-9]/.test(document.querySelector('#rfshow section')?.textContent||''));
+            await page.waitForTimeout(500);
             await page.keyboard.press('ArrowRight');
           }
           assert.equal(await page.locator('#rfshow').count(),0);

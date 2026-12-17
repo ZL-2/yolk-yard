@@ -1,154 +1,202 @@
-import * as T from 'three';
-import {ROYALE_MAP as map} from './royale-map.js';
+import {RoyaleSimulation} from './royale.js';
+import {matchOptions} from './match-options.js';
+import {resetBuilding} from './building.js';
 import {groundAt} from './terrain.js';
+import {canStand} from './physics.js';
 
-const chapters=[
-['01   /   THE EXPERIMENT','Could AI do it alone?','Is AI advanced enough to code an entire, high quality and immersive video game by itself?', '0:00–0:35 • Introduce yourself. I already knew how to use AI tools. I wanted to push them further by creating a game I could actually play with friends. My goals were six modes, polished graphics and 25 simultaneous players. These were targets.'],
-['02   /   RESEARCH','From an idea to a test','I read about AI in games, studied another creator’s coding experiment and started testing my own ideas.', '0:35–1:15 • Explain how you found the articles. Capitol Technology University and The CEO Views covered AI in games. XDA described building a game with Claude Code. Share one specific takeaway from your reading. I brainstormed with ChatGPT and compared other online games. Reading alone couldn’t tell me if my version would work at school.'],
-['03   /   RAVEL COAST','Choose a landing spot','A live 3D model built from the terrain and structures of Frontier Royale.', '1:15–2:00 • Ask for a show of hands for the town or docks. Select one, drag to orbit and scroll to zoom. Explain the winter update and how you judged the graphics. This is a simplified map rendering.'],
-['04   /   FIELD TEST','Build a way up','Move the gold marker, place a ramp and switch tools. This practice model runs locally.', '2:00–3:00 • Use WASD to move. Press B to build, I to cycle inventory and R to reset. Ask the class where to place the next piece. Explain how movement, inventory and placement must work together, and how you tested building in tight spaces.'],
-['05   /   MULTIPLAYER','Why is one player behind?','Both markers follow the same path. Add a delay to see what a second computer might receive.', '3:00–4:00 • Toggle the simulated delay. Gold is local, cyan is remote. These are illustrative timings. I tried connecting computers on school Wi-Fi, collected test results, gave them to AI and tried its changes. Explain one failed attempt. Getting connected and keeping play smooth were separate problems.'],
-['06   /   COMMUNITY','What would you fix first?','Players wanted new things to do. Every new feature also had to run smoothly with friends.', '4:00–4:45 • Ask the class to choose. Discuss Think Tank feedback on new features versus polishing gameplay. Explain the Frontier Cup, lag during a real tournament and one change you made after feedback. How could I keep players coming back?'],
-['07   /   THE VERDICT','AI needed a teammate.','AI could write the code. I still had to design the game, test it with friends and decide what worked.', '4:45–5:30 • Give your answer in your own words. Compare the results with the original goals using only confirmed numbers. What did you still hope to learn? Could AI test a full lobby on its own? Explain how this changes your next project or interest in programming.']
+const story=[
+ ['THE EXPERIMENT','Could AI do it alone?','Is AI advanced enough to code an entire, high quality and immersive video game by itself?','ZACH LASKIN   /   I-SEARCH'],
+ ['THE SEARCH','From a prompt to a world','I wanted a game my friends could play together. I set three goals and studied how others used AI.','25 simultaneous players   /   6 modes   /   A polished multiplayer game'],
+ ['WORLD DESIGN','Where should we land?','Pick a destination. Follow the camera from above the coast down to my character.',''],
+ ['FIELD TEST','Build a route','Place a ramp, climb it and switch to a weapon. Try the sequence or take control.',''],
+ ['MULTIPLAYER','One move. Two screens.','The second runner repeats my inputs with a simulated delay. Watch what happens when I turn.',''],
+ ['PLAYER FEEDBACK','What makes you come back?','My classmates wanted fresh content. A laggy Frontier Cup showed me why smooth gameplay mattered too.',''],
+ ['THE VERDICT','AI needed a teammate.','AI wrote code. I designed the experience, tested it on school Wi-Fi and brought the results back for another try.','What would it take for AI to test an entire lobby on its own?']
 ];
-export function present(onExit){
- const wasFull=!!document.fullscreenElement;
- const panel=document.createElement('dialog');
- panel.id='rfshow';
+export function present(onExit,{view,profile}){
+ const sim=new RoyaleSimulation(matchOptions({mode:'royale',session:'offline',training:true,bots:0,capacity:2,fill:false,building:true}));
+ sim.botLimit=0;
+ const player=sim.addPlayer('showcase',profile);
+ sim.startRound();
+ sim.map=sim.battleMap();
+ resetBuilding(sim);
+ const map=sim.map,sites=[0,3,2].map(i=>map.districts[i]);
+ // Find clear ground near the landmark for the camera, movement and companion lane.
+ function landing(site){
+  let best,score=-Infinity;
+  for(let r=8;r<=70;r+=4)for(let j=0;j<24;j++){
+   const x=Math.round(site.x+r*Math.sin(j*Math.PI/12)),z=Math.round(site.z+r*Math.cos(j*Math.PI/12)),y=groundAt(map,x,z);
+   if(y<=.7||!canStand(map,{x,y,z}))continue;
+   let points=0;
+   for(const dx of [-5,-2,0,2,5])for(const dz of [-7,-4,-1,2,5]){
+    const h=groundAt(map,x+dx,z+dz);
+    if(Math.abs(h-y)<.7&&canStand(map,{x:x+dx,y:h,z:z+dz}))points++;
+   }
+   if(points-r/100>score){score=points-r/100;best={x,y,z}}
+   if(points===25)return best;
+  }
+  return best||{x:0,y:groundAt(map,0,0),z:0};
+ }
+ const places=sites.map(landing);
+ const panel=document.createElement('dialog');panel.id='rfshow';
  panel.innerHTML=`<style>
- #rfshow{margin:0;padding:0;border:0;width:100vw;height:100dvh;max-width:none;max-height:none;overflow:hidden;background:#091625;color:#f5fbff;font:500 clamp(14px,1.4vw,24px)/1.4 system-ui;text-align:left}
+ #rfshow{position:fixed;inset:0;margin:0;padding:0;border:0;width:100vw;height:100dvh;max-width:none;max-height:none;overflow:hidden;background:#061423;color:#fff;font:500 clamp(14px,1.32vw,24px)/1.45 system-ui;text-align:left}
  #rfshow *{box-sizing:border-box}
- #rfshow canvas,#rfshow .veil{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
- #rfshow .veil{pointer-events:none;background:linear-gradient(90deg,#061321fa,#071528db 26%,transparent 69%),linear-gradient(0deg,#061423eb,transparent 24%,transparent 80%,#071323b0)}
- #rfshow header,#rfshow footer{position:absolute;left:5%;right:5%;display:flex;align-items:center;gap:.6em}
- #rfshow header{top:4%;letter-spacing:.16em;font-weight:900}
- #rfshow footer{bottom:5%}
- #rfshow button{width:auto;height:auto;margin:0;min-width:0;padding:.74em 1em;color:white;background:#102438ed;border:1px solid #ffffff50;border-radius:6px;font:700 .78em system-ui;cursor:pointer;box-shadow:none;transform:none;text-transform:none;letter-spacing:0}
- #rfshow button:hover,#rfshow button:focus-visible,#rfshow .hot{background:#ffce62;color:#0b1925}
- #rfshow main{position:absolute;left:5%;top:48%;transform:translateY(-50%);width:39%;max-height:67%;overflow:auto}
- #rfshow h1{font:950 clamp(32px,5.3vw,112px)/.98 system-ui;letter-spacing:-.06em;margin:.28em 0;color:white;text-transform:none}
- #rfshow small{font:800 .73em monospace;color:#ffce62;letter-spacing:.14em}
- #rfshow p{font:500 1em/1.45 system-ui;color:#deecf6;margin:1em 0}
+ #rfshow #world{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;display:block!important;opacity:1!important;visibility:visible!important;z-index:0;touch-action:none;cursor:grab}
+ #rfshow .shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,#041526ee,transparent 54%),linear-gradient(#051525ab,transparent 22%,transparent 72%,#041321eb)}
+ #rfshow.field .shade{background:linear-gradient(#001022ba,transparent 26%,transparent 66%,#001022ee)}
+ #rfshow header,#rfshow footer{position:absolute;left:4%;right:4%;display:flex;align-items:center;gap:.45em}
+ #rfshow header{top:4%;font-weight:950;letter-spacing:.14em}
+ #rfshow footer{bottom:4%}
+ #rfshow button{width:auto;height:auto;min-width:0;margin:0;padding:.8em 1em;border:1px solid #ffffff57;border-radius:7px;color:white;background:#081c32df;font:720 .8em system-ui;letter-spacing:0;text-transform:none;box-shadow:none;cursor:pointer;transform:none}
+ #rfshow button:hover,#rfshow button:focus-visible,#rfshow .hot{color:#071523;background:#ffd16a}
+ #rfshow main{position:absolute;top:48%;left:4%;width:38%;transform:translateY(-50%);max-height:67%;overflow:auto}
+ #rfshow small{font:800 .8em monospace;letter-spacing:.16em;color:#ffcf68}
+ #rfshow h1{font:950 min(5vw,9vh)/.99 system-ui;letter-spacing:-.055em;margin:.25em 0;text-transform:none;color:white}
+ #rfshow p{font:520 1em/1.42 system-ui;color:#eef8ff;margin:.8em 0;text-shadow:0 2px 6px #071427}
  #rfshow article{display:flex;flex-wrap:wrap;gap:.4em}
- #rfshow output{display:block;font:bold .78em monospace;color:#84f5ee;margin-top:1em}
- #rfshow i{height:4px;background:#ffce62;position:absolute;bottom:0;left:0;transition:width .4s}
- #rfshow time{margin-left:auto;font:700 .9em monospace}
- </style><div class="veil"></div><header>RAVELFRONT <time></time><button id="notes">Notes ↗</button><button id="full">Full screen</button><button id="exit">Exit</button></header><main><small></small><h1></h1><p></p><article></article><output></output></main><footer><button id="back">← Back</button><button id="pause">Pause</button><button id="reset">Replay</button><button class="hot" id="next" style="margin-left:auto">Next →</button></footer><i></i>`;
- const $=s=>panel.querySelector(s);
- const renderer=new T.WebGLRenderer({antialias:true}), canvas=renderer.domElement;
- panel.prepend(canvas);
- const scene=new T.Scene(),camera=new T.PerspectiveCamera(45,1,.3,1100);
- scene.background=new T.Color(0xa6d5eb);
- scene.fog=new T.FogExp2(0xb4dbec,.004);
- const sun=new T.DirectionalLight(0xffdfab,2.25);
- sun.position.set(-80,90,45);
- scene.add(sun,new T.HemisphereLight(0xfffaff,0x5474ae,1.65));
- const land=new T.PlaneGeometry(512,512,160,160).rotateX(-Math.PI/2),v=land.attributes.position;
- for(let j=0;j<v.count;j++)v.setY(j,groundAt(map,v.getX(j),v.getZ(j)));
- land.computeVertexNormals();
- scene.add(new T.Mesh(land,new T.MeshStandardMaterial({color:0xbdd6e0,flatShading:true})));
- const cube=new T.BoxGeometry(),mat=new T.MeshLambertMaterial();
- function batch(geometry,list){
-  const mesh=new T.InstancedMesh(geometry,mat,list.length),m=new T.Matrix4();
-  list.forEach(([x,y,z,w,h,d,c],j)=>{mesh.setMatrixAt(j,m.makeScale(w,h,d).setPosition(x,y,z));mesh.setColorAt(j,new T.Color(c))});
-  scene.add(mesh);
- }
- batch(cube,[[0,.06,0,1400,.8,1400,0x287995],...map.boxes.filter(b=>b.kind!=='tree').map(b=>[b.x,(b.y||0)+b.h/2,b.z,b.w,b.h,b.d,b.kind==='roof'?0x305371:b.color==='crate'?0xcb814a:0x849bab])]);
- batch(new T.ConeGeometry(.5,1,7),map.trees.map(t=>[t.x,(t.y||0)+t.h*.54,t.z,t.h*.56,t.h,t.h*.56,0x286066]));
- const lab=new T.Group();scene.add(lab);lab.position.y=150;
- function block(w,h,d,color){
-  const o=new T.Mesh(cube,new T.MeshStandardMaterial({color}));o.scale.set(w,h,d);lab.add(o);return o;
- }
- block(23,.5,17,0x132a42).position.y=-.27;
- lab.add(new T.GridHelper(22,22,0x699cbc,0x426483));
- const gold=block(.85,1.7,.85,0xffac12),blue=block(.88,1.6,.88,0x00ffff);
- const builds=Array.from({length:9},()=>block(2,.18,2.8,0xffbb57));
- let index=0,elapsed=0,total=0,last=performance.now(),paused=false,notes,raf,angle=0,zoom=1,place=0,delay=0,item=0,count=0,drag,closed=false;
- const sites=[0,3,2].map(k=>map.districts[k]);
- const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0');
- function sync(){
-  if(notes&&!notes.closed)notes.document.body.innerText=chapters[index][0]+'\n\n'+chapters[index][3]+'\n\nNext • '+(chapters[index+1]?.[1]||'Finish');
- }
- function action(label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=fn;$('article').append(b)}
+ #rfshow output{display:block;font:700 .82em/1.42 system-ui;color:#a2f8ed;margin-top:.85em}
+ #rfshow.field main{top:auto;bottom:13%;transform:none;width:auto;max-width:92%;background:#041529cc;padding:.85em 1.1em;border-left:3px solid #ffd16a;border-radius:0 10px 10px 0}
+ #rfshow.field h1{font-size:1.4em;display:inline;margin-left:.55em;letter-spacing:-.02em}
+ #rfshow.field p{font-size:.85em;margin:.35em 0 .55em}
+ #rfshow.field output{margin-top:.4em}
+ #rfshow nav{display:flex;gap:.3em;margin:auto}
+ #rfshow nav button{background:#ffffff65;padding:0;border:0;width:3vw;height:5px;border-radius:3px}
+ #rfshow nav button.hot{background:#ffd16a}
+ #rfshow aside{position:absolute;inset:0;background:linear-gradient(90deg,#041326f5,#04132670),url('./loading/season-one-172.webp') center/cover;display:grid;align-content:center;padding:6vw;font:950 6vw/1 system-ui;letter-spacing:-.05em;transition:opacity .45s;pointer-events:none}
+ #rfshow aside small{font-size:1.2vw;margin-bottom:1rem}
+ #rfshow section{position:absolute;right:4%;top:14%;background:#041529d9;border-radius:8px;padding:.55em .9em;font:750 .78em system-ui}
+ #rfshow section:empty{display:none}
+ </style><div class="shade"></div><header>RAVELFRONT<nav></nav><button id="full">Full screen</button><button id="exit">Exit</button></header>
+ <main><small></small><h1></h1><p></p><article></article><output></output></main><section></section>
+ <footer><button id="back">← Back</button><button id="pause">Pause</button><button id="reset">Replay</button><button id="clean">Hide UI · H</button><button class="hot" id="next" style="margin-left:auto">Next →</button></footer>
+ <aside><small>PREPARING RAVEL COAST</small>RAVELFRONT</aside>`;
+ const $=s=>panel.querySelector(s),canvas=view.renderer.domElement,anchor=document.createComment('game canvas');
+ const saved={settings:view.settings,ownerCamera:view.ownerCamera,buildMap:view.buildMap,cinematic:view.cinematic};
+ const wasFull=!!document.fullscreenElement,held=new Set(),events=new AbortController();
+ let index=0,site=0,t=0,last=0,raf,paused=false,closed=false,seq=0,angle=0,pitch=-.12,drag=null,script='',start=0,slot=1,piece='ramp',pending=false,jump=false,delay=.35,history=[],orbit=true,ready=false,clean=false,zoom=1,acc=0;
  function status(s){$('output').textContent=s}
- function inventory(){status(['Ramp','Wall','Floor'][item]+'   /   '+(9-count)+' pieces left')}
- function build(){
-  if(count===9)return;
-  const b=builds[count++];b.visible=true;b.rotation.x=item===0?Math.PI/4:0;
-  b.scale.set(2,item===1?2:.18,item===0?2.8:item===1?.2:2);
-  b.position.set(gold.position.x,item===2?.1:1,gold.position.z-1.5);inventory();
+ function button(label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=fn;$('article').append(b)}
+ function run(name){script=name;start=t;paused=false;$('#pause').textContent='Pause'}
+ function resetActor(){
+  held.clear();history=[];script='';slot=1;pending=jump=false;angle=0;pitch=-.12;zoom=1;
+  sim.inputs.clear();sim.playerAction(player.id,'emote-cancel');
+  if(sim.builds.length){sim.map=sim.battleMap();resetBuilding(sim)}
+  Object.assign(player,places[site],{yaw:0,pitch,vy:0,vx:0,vz:0,grounded:true,flight:'ground',building:false,slot,health:100,emote:null,use:null,nextBuild:0,buildBufferedUntil:0});
+  view.buildMap=sim.map;view.cameraBoom=null;
  }
- function cycle(){item=(item+1)%3;inventory()}
+ function deploy(i){
+  site=i;resetActor();orbit=true;run('fly');
+  status(sites[i].name+'   /   Drag to orbit • Scroll to zoom');
+ }
+ function place(type){orbit=false;script='';piece=type;pending=true;status('Placing '+type+'…')}
+ function switchItem(){slot=(slot+1)%3;status(['Pickaxe','Sprinter','Scatter'][slot])}
+ function demo(){resetActor();orbit=false;run('route');status('01   /   Place a ramp')}
+ function race(d){resetActor();delay=d;orbit=true;run('race');status('Simulated delay   /   '+Math.round(d*1000)+' ms')}
+ function celebrate(id){sim.playerAction(player.id,'emote-cancel');sim.playerAction(player.id,'emote-'+id);run('pose');orbit=true}
  function chapter(n){
-  if(n===7)return exit();
-  index=Math.max(0,n);elapsed=angle=place=count=item=delay=0;zoom=1;
-  const [a,b,c]=chapters[index];
-  $('small').textContent=a;$('h1').textContent=b;$('p').textContent=c;
-  $('article').replaceChildren();status('');$('i').style.width=(index+1)*100/7+'%';
+  if(n>=7)return exit();
+  index=Math.max(0,n);t=0;site=index===5?2:0;resetActor();orbit=true;run('portrait');
+  const [a,b,c,d]=story[index];
+  panel.classList.toggle('field',index>=2&&index<=4);
+  $('main small').textContent='0'+(index+1)+'   /   '+a;$('h1').textContent=b;$('p').textContent=c;status(d);
+  $('article').replaceChildren();$('section').textContent='';
+  [...$('nav').children].forEach((b,i)=>b.classList.toggle('hot',i<=index));
   $('#next').textContent=index===6?'Finish ✓':'Next →';
-  $('main').animate([{opacity:0,translate:'0 12px'},{opacity:1,translate:'0 0'}],{duration:320});
-  canvas.style.visibility=index===0||index===6?'hidden':'visible';
-  panel.style.background="center / cover url('./loading/season-one-172.webp') #091625";
-  lab.visible=index===3||index===4;blue.visible=index===4;gold.position.set(0,.85,2);
-  builds.forEach(o=>o.visible=false);
-  if(index===0)status('ZACH LASKIN   /   I-SEARCH');
-  if(index===1)['Capitol Technology University','The CEO Views','XDA'].forEach((name,j)=>action(name,()=>status(['AI and the future of game development','NPCs and procedural worlds','Building a game with Claude Code'][j])));
-  if(index===2)sites.forEach((s,j)=>action(s.name,()=>{place=j;zoom=.75;status(s.name+' • Drag to orbit')}));
-  if(index===3){action('Build · B',build);action('Switch · I',cycle);action('Move · WASD',()=>move('w'));inventory()}
-  if(index===4){for(const d of [0,200,500])action(d+' ms',()=>{delay=d;status('Simulated delay • '+d+' ms')});status('Gold • local     Cyan • remote')}
-  if(index===5){action('Smoother matches',()=>status('Frontier Cup • reducing multiplayer lag'));action('New features',()=>status('Winter update • new items and scenery'))}
-  sync();
- }
- function move(k){
-  const p=gold.position;
-  p.x=T.MathUtils.clamp(p.x+(k==='d')-(k==='a'),-8,8);
-  p.z=T.MathUtils.clamp(p.z+(k==='s')-(k==='w'),-5,6);
+  $('main').animate([{opacity:0,translate:'0 14px'},{opacity:1,translate:'0 0'}],{duration:420});
+  if(index===0)celebrate('salute');
+  if(index===1)['Capitol Technology University','The CEO Views','XDA'].forEach((label,i)=>button(label,()=>{deploy(i);status(['AI in game development • How does a developer use AI?','NPCs and procedural worlds • What can a game generate?','A Claude Code experiment • Could I do this with multiplayer?'][i])}));
+  if(index===2){sites.forEach((s,i)=>button(s.name,()=>deploy(i)));button('Take control',()=>{orbit=false;script='';status('WASD to move • Drag to look • Space to jump')});deploy(0)}
+  if(index===3){button('Run sequence',demo);button('Ramp · B',()=>place('ramp'));button('Wall · V',()=>place('wall'));button('Swap · I',switchItem);button('Jump',()=>jump=true);demo()}
+  if(index===4){[0,200,500].forEach(ms=>button(ms+' ms',()=>race(ms/1000)));race(.2)}
+  if(index===5){button('Coast Shuffle',()=>celebrate('shuffle'));button('Rally Cheer',()=>celebrate('cheer'));button('Field Salute',()=>celebrate('salute'));celebrate('shuffle');status('Class vote   /   New content or smoother matches?')}
+  if(index===6)celebrate('cheer');
  }
  function pause(){paused=!paused;$('#pause').textContent=paused?'Resume':'Pause'}
- function exit(){
-  if(closed)return;closed=true;cancelAnimationFrame(raf);
-  window.removeEventListener('keydown',key,true);window.removeEventListener('resize',resize);
-  if(notes&&!notes.closed)notes.close();
-  scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose();if(o.isInstancedMesh)o.dispose()});
-  if(!wasFull&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});renderer.dispose();renderer.forceContextLoss();panel.close();panel.remove();onExit();
- }
+ function toggle(){clean=!clean;for(const node of panel.querySelectorAll('header,footer,main,section,.shade'))node.style.display=clean?'none':''}
  function key(e){
-  e.stopImmediatePropagation();if(e.ctrlKey||e.metaKey||e.altKey)return;
-  const k=e.key.toLowerCase();if(k==='tab'||k==='enter')return;
-  e.preventDefault();if(e.repeat&&!['a','s','d','w'].includes(k))return;
-  if(k==='escape')exit();else if(k==='arrowright')chapter(index+1);else if(k==='arrowleft')chapter(index-1);
-  else if(k===' ')pause();else if(k==='r')chapter(index);
-  else if(index===3){if(k==='b')build();else if(k==='i')cycle();else move(k)}
+  e.stopImmediatePropagation();if(e.metaKey||e.ctrlKey||e.altKey)return;
+  const k=e.key.toLowerCase();
+  if(e.type==='keyup'){held.delete(k);return}
+  if(k==='tab'||k==='enter')return;
+  e.preventDefault();if(e.repeat)return;
+  if(k==='escape')return exit();
+  if(k==='arrowright')return chapter(index+1);
+  if(k==='arrowleft')return chapter(index-1);
+  if(k==='h')return toggle();
+  if(k==='p')return pause();
+  if(k==='r')return chapter(index);
+  if(index!==2&&index!==3)return;
+  if(['a','s','d','w',' '].includes(k)){orbit=false;script='';held.add(k);if(k===' ')jump=true}
+  if(k==='b'||k==='v')place(k==='b'?'ramp':'wall');
+  if(k==='i')switchItem();
  }
- function resize(){
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.5,Math.sqrt(2300000/(innerWidth*innerHeight))));
-  renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/innerHeight;
-  camera.setViewOffset(innerWidth,innerHeight,-innerWidth*.18,0,innerWidth,innerHeight);
+ function step(){
+  const dt=1/60;t+=dt;
+  const u=t-start,route=script==='route',raceMode=script==='race';
+  let forward=+held.has('w')-held.has('s'),strafe=+held.has('d')-held.has('a');
+  if(route){
+   if(u>.65&&u<.68&&!sim.builds.length){piece='ramp';pending=true}
+   if(u>1.25&&u<2.7){forward=1;status('02   /   Move forward')}
+   if(u>2.75){slot=2;script='';status('03   /   Scatter equipped • WASD to move • Drag to look • Space to jump')}
+  }
+  if(raceMode)strafe=Math.cos(u*2.2);
+  if(Math.hypot(player.x-places[site].x,player.z-places[site].z)>19||player.y<-.5){resetActor();status('Back at the checkpoint')}
+  const before=sim.builds.length;
+  sim.setInput(player.id,{seq:++seq,yaw:angle,pitch,forward,strafe,jump,slot,swapSlot:-1,perspective:'third',viewBlend:1,buildMode:pending,buildType:piece,buildMaterial:'wood',buildRotation:0,fire:pending});
+  sim.tick(dt);
+  if(pending)status(sim.builds.length>before?'Placed '+piece+' • '+sim.builds.length+' built':'Move a step and try another angle');
+  jump=pending=false;
  }
- function draw(now){
-  const dt=Math.min(.1,(now-last)/1000);last=now;
-  if(!paused){elapsed+=dt;total+=dt}
-  const stamp=clock(total);if($('time').textContent!==stamp)$('time').textContent=stamp;
-  const site=sites[index===2?place:[0,2,0,0,0,1,0][index]];
-  const t=angle+(lab.visible ? .38:elapsed*.055+.6),r=zoom*(lab.visible?22:[95,65,58,0,0,78,137][index]);
-  const x=lab.visible?0:site.x,z=lab.visible?0:site.z,y=lab.visible?150:groundAt(map,x,z)+3;
-  camera.position.set(x+r*Math.sin(t),y+r*(lab.visible ? .65:.48),z+r*Math.cos(t));camera.lookAt(x,y,z);
-  if(index===4){gold.position.set(7*Math.sin(elapsed*1.6),.85,0);blue.position.set(7*Math.sin((elapsed-delay/1000)*1.6),.85,-2)}
-  if(index!==0&&index!==6)renderer.render(scene,camera);raf=requestAnimationFrame(draw);
+ function frame(now){
+  if(closed)return;
+  try{
+   const dt=Math.min(.067,(now-last)/1000);last=now;
+   if(!paused&&ready){acc+=dt;while(acc>=1/60){step();acc-=1/60}}
+   const state=sim.snapshot(),p=state.players.find(o=>o.id===player.id),u=t-start;
+   p.perspective='third';state.royale.practice=false;
+   if(index===4){
+    if(!paused)history.push({t,p:{...p}});
+    while(history.length>1&&history[1].t<=t-delay)history.shift();
+    const echo={...(history[0]?.p||p),id:'echo',name:'Remote',z:(history[0]?.p||p).z-2.5};
+    echo.y=groundAt(map,echo.x,echo.z);state.players.push(echo);
+    $('section').textContent='Near • You     /     Far • Remote';
+   }
+   if(index===3)$('section').textContent=sim.builds.length+' built   /   '+['Pickaxe','Sprinter','Scatter'][slot];
+   view.ownerCamera=null;
+   if(orbit){
+    const fly=script==='fly',raceMode=index===4;
+    const a=fly?Math.max(0,1-u/7):0,f=a*a*(3-2*a);
+    const yaw=angle+(raceMode?0:Math.PI+.38+Math.sin(t*.32)*.39+f*1.6);
+    const radius=(raceMode?9:4.1+f*79)*zoom;
+    const x=p.x*(1-f)+sites[site].x*f,z=p.z*(1-f)+sites[site].z*f;
+    const height=raceMode?5:1.55+f*49;
+    view.ownerCamera={x:x+Math.sin(yaw)*radius,y:p.y+height,z:z+Math.cos(yaw)*radius,yaw:yaw+(panel.classList.contains('field')||clean?0:.27),pitch:-Math.atan2(height-1.12,radius)+pitch+.12};
+   }
+   view.update(state,p,p,paused?0:dt,true,false,profile);
+   if(!ready&&!view.mapBuild&&!view.mapCompile){ready=true;$('aside').style.opacity='0'}
+   raf=requestAnimationFrame(frame);
+  }catch(error){console.error(error);exit();throw error}
  }
- canvas.onpointerdown=e=>{drag=e.clientX;canvas.setPointerCapture(e.pointerId)};
- canvas.onlostpointercapture=()=>drag=null;
- canvas.onpointermove=e=>{if(drag!=null){angle+=(drag-e.clientX)*.008;drag=e.clientX}};
- canvas.onwheel=e=>zoom=T.MathUtils.clamp(zoom+e.deltaY*.001,.5,2);
- $('#notes').onclick=()=>{
-  if(!notes||notes.closed)notes=window.open('','_blank','popup,width=470,height=420');
-  if(!notes)return status('Allow popups to open notes');
-  notes.document.body.style.cssText='background:#091625;color:white;font:22px/1.45 system-ui;padding:24px';sync();
- };
- $('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>status('Use browser full screen'));
+ function exit(){
+  if(closed)return;closed=true;events.abort();cancelAnimationFrame(raf);
+  anchor.replaceWith(canvas);Object.assign(view,saved);view.cameraBoom=null;view.resize();
+  if(!wasFull&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+  panel.close();panel.remove();onExit();
+ }
+ story.forEach(([title],i)=>{const b=document.createElement('button');b.title=title;b.setAttribute('aria-label',title);b.onclick=()=>chapter(i);$('nav').append(b)});
  $('#back').onclick=()=>chapter(index-1);$('#next').onclick=()=>chapter(index+1);
- $('#pause').onclick=pause;$('#reset').onclick=()=>chapter(index);$('#exit').onclick=exit;
- panel.oncancel=exit;document.body.append(panel);panel.showModal();
- window.addEventListener('keydown',key,true);window.addEventListener('resize',resize);
- resize();chapter(0);draw(performance.now());
+ $('#reset').onclick=()=>chapter(index);$('#exit').onclick=exit;$('#pause').onclick=pause;$('#clean').onclick=toggle;
+ $('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>status('Use browser full screen'));
+ panel.oncancel=exit;
+ const listen=(target,name,fn)=>target.addEventListener(name,fn,{capture:true,signal:events.signal});
+ listen(window,'keydown',key);listen(window,'keyup',key);listen(window,'blur',()=>held.clear());
+ listen(canvas,'pointerdown',e=>{e.stopImmediatePropagation();drag=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)});
+ listen(canvas,'lostpointercapture',()=>drag=null);
+ listen(canvas,'pointermove',e=>{if(drag){angle+=(drag[0]-e.clientX)*.006;pitch=Math.max(-.75,Math.min(.5,pitch+(drag[1]-e.clientY)*.004));drag=[e.clientX,e.clientY]}});
+ listen(canvas,'wheel',e=>zoom=Math.max(.7,Math.min(2,zoom+e.deltaY*.001)));
+ listen(canvas,'dblclick',toggle);
+ canvas.before(anchor);panel.prepend(canvas);document.body.append(panel);panel.showModal();
+ view.settings={...saved.settings,perspective:'third',quality:'high',fpsLimit:60};
+ view.cinematic=null;view.resize();chapter(0);last=performance.now();frame(last);
 }
