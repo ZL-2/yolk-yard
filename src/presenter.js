@@ -14,8 +14,8 @@ const story=[
  ['THE VERDICT','AI needed a teammate.','AI wrote code. I designed the experience, tested it on school Wi-Fi and brought the results back for another try.','What would it take for AI to test an entire lobby on its own?']
 ];
 export function present(onExit,{view,profile}){
- const sim=new RoyaleSimulation(matchOptions({mode:'royale',session:'offline',training:true,bots:0,capacity:2,fill:false,building:true}));
- sim.botLimit=0;
+ const sim=new RoyaleSimulation(matchOptions({mode:'royale',session:'offline',training:false,bots:0,capacity:2,fill:false,building:true}));
+ sim.options={...sim.options,training:true};sim.botLimit=0;
  const player=sim.addPlayer('showcase',profile);
  sim.startRound();
  sim.map=sim.battleMap();
@@ -148,9 +148,27 @@ export function present(onExit,{view,profile}){
   if(pending)status(sim.builds.length>before?'Placed '+piece+' • '+sim.builds.length+' built':'Move a step and try another angle');
   jump=pending=false;
  }
+ let initialized=false;
  function frame(now){
   if(closed)return;
   try{
+   if(!initialized){
+    view.loadMap(map.id);
+    if(view.mapBuild){
+     view.advanceMapBuild(view.mapBuild,13);
+     view.finishMapBuild();
+     if(view.mapBuild){raf=requestAnimationFrame(frame);return}
+    }
+    const details=view.world.userData.details;
+    if(details){
+     const point=places[site],until=performance.now()+12;
+     do{
+      details.update(point,{quality:'high',time:view.clock});
+     }while(performance.now()<until&&details.queue?.some(c=>!c.detail&&details.distance(c,point)<48));
+     if(details.queue?.some(c=>!c.detail&&details.distance(c,point)<48)){raf=requestAnimationFrame(frame);return}
+    }
+    initialized=true;
+   }
    if(ready&&now-last<15.5){raf=requestAnimationFrame(frame);return}
    const dt=Math.min(.067,(now-last)/1000);last=now;
    if(!paused&&ready){acc+=dt;while(acc>=1/60){step();acc-=1/60}}
@@ -199,5 +217,5 @@ export function present(onExit,{view,profile}){
  listen(canvas,'dblclick',toggle);
  canvas.before(anchor);panel.prepend(canvas);document.body.append(panel);panel.showModal();
  view.settings={...saved.settings,perspective:'third',quality:'high',fpsLimit:60};
- view.cinematic=null;view.resize();chapter(0);last=performance.now();frame(last);
+ view.cinematic=null;view.resize();chapter(0);last=performance.now();raf=requestAnimationFrame(frame);
 }
