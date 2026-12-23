@@ -1,58 +1,10 @@
-import {Group,BoxGeometry,InstancedMesh,Matrix4,Color,Float32BufferAttribute} from 'three';
-import {architectureMaterial,buildingSurface} from './architecture-surfaces.js';
-import {buildingStyle} from './royale-art.js';
-
-// Keep the physical shell independent of streamed detail batches. Use the same
-// map solids, cutouts, finishes and colors as streamedIslandSteps. A slight
-// inset keeps the normal atlas and trim in front on working drivers.
-function structureLayer(view,map){
- const root=new Group(),geometry=new BoxGeometry(),byFinish=new Map();
- root.name='Ravel Coast structural shell';
- const palette=view.royaleView.kit.palette;
- for(const b of map.authored||map.boxes){
-  if(b.buildId||b.editorObject||['tree','prop','roof-collider','door','parked-aircraft'].includes(b.kind))continue;
-  const house=map.buildings[b.building];
-  if(house?.editorHidden||!(b.w>0&&b.h>0&&b.d>0))continue;
-  const style=house&&buildingStyle(house);
-  const color=style?(b.color==='floor'||b.color==='stair'?style.wood:b.color==='rail'||b.color==='lintel'?style.trim:b.color==='foundation'?0x8e988a:style.wall):typeof b.color==='number'?b.color:palette[b.color]||0x9cb7aa;
-  const kind=b.surface||buildingSurface(b,house);
-  if(!byFinish.has(kind))byFinish.set(kind,[]);
-  byFinish.get(kind).push({b,color});
- }
- const matrix=new Matrix4(),tint=new Color();
- for(const [kind,rows] of byFinish){
-  const mesh=new InstancedMesh(geometry,architectureMaterial(0xffffff,kind),rows.length);
-  const inset=n=>Math.max(n*.96,n-.024);
-  rows.forEach(({b,color},i)=>{
-   mesh.setMatrixAt(i,matrix.makeScale(inset(b.w),inset(b.h),inset(b.d)).setPosition(b.x,(b.y||0)+b.h/2,b.z));
-   mesh.setColorAt(i,tint.set(color));
-  });
-  mesh.frustumCulled=false;mesh.receiveShadow=true;root.add(mesh);
- }
- view.scene.add(root);
- return ()=>{root.removeFromParent();for(const m of root.children)m.dispose();geometry.dispose()};
-}
-
-// Use regular float attributes for the near-field scene on WebGL drivers
-// that have trouble with three-component normalized integer vertex streams.
-function expandDetail(group){
- if(!group||group.userData.presenterFloats)return;
- group.userData.presenterFloats=true;
- group.traverse(m=>{
-  const g=m.geometry;
-  if(!g?.userData.compactStatic||g.userData.shared)return;
-  for(const key of ['color','normal']){
-   const a=g.attributes[key];
-   if(!a?.normalized||a.itemSize!==3)continue;
-   const out=new Float32Array(3*a.count);
-   for(let i=0;i<a.count;i++){out[i*3]=a.getX(i);out[i*3+1]=a.getY(i);out[i*3+2]=a.getZ(i)}
-   g.setAttribute(key,new Float32BufferAttribute(out,3));
-  }
- });
-}
+import {EggShop} from './egg-shop.js';
+import {modeMarkup,EXPERIENCES,socialMarkup} from './lobby-ui.js';
+import {leaderboardMarkup} from './leaderboard-ui.js';
+import {rebuildMap} from './building.js';
 import {RoyaleSimulation} from './royale.js';
 import {matchOptions} from './match-options.js';
-import {resetBuilding} from './building.js';
+
 import {groundAt} from './terrain.js';
 import {canStand} from './physics.js';
 
@@ -65,13 +17,33 @@ const story=[
  ['PLAYER FEEDBACK','What makes you come back?','My classmates wanted fresh content. A laggy Frontier Cup showed me why smooth gameplay mattered too.',''],
  ['THE VERDICT','AI needed a teammate.','AI wrote code. I designed the experience, tested it on school Wi-Fi and brought the results back for another try.','What would it take for AI to test an entire lobby on its own?']
 ];
-export function present(onExit,{view,profile}){
+const extra=[
+ ['THE ORIGINAL PLAN','Could my friends play together?','I wanted 25 people online at once, six modes and a game that felt polished. Those were my targets.','The first test was simpler. Could two computers even join the same match?'],
+ ['GAME MODES','Same controls, different decisions','Pick a mode to see how its rules change the game.',''],
+ ['ITEM SHOP','What is a win worth?','Players earn Marks through play. They can spend them on outfits or a matching set without changing combat stats.',''],
+ ['LOCKER','My loadout','The Locker keeps the items I own. I can change the look of my character, weapons and even the way I land.',''],
+ ['FRONTIER LEADERS','What counts as skill?','Kills reward taking fights. Wins reward surviving them. Each mode tracks its own results.','Should one win count more than ten eliminations?'],
+ ['SOCIAL','From solo to squad','A Friend Code connects players. A party lets friends enter the same match together.','Sample roster • Real Friend Codes and invitations stay private.'],
+ ['THE HARD PART','It worked at home.','School Wi-Fi was a different test. I tried connecting two computers, collected the results and gave them to AI to revise the code.','Getting connected was only the first step. We still had to make movement feel immediate.'],
+ ['COMPETE','A real stress test','In a Frontier Cup with about eleven players, the game kept stuttering. A working solo test had missed a multiplayer problem.','A tournament made performance part of fairness.'],
+ ['WHAT I LEARNED','What would I do next?','I still want to learn how to reach more players without paid ads and how to tell which updates bring them back.','Next time I would test multiplayer earlier and ask players what frustrated them after each round.']
+];
+story.push(...extra);
+const order=[0,7,1,2,8,3,13,4,9,10,11,12,14,5,15,6];
+export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards}){
  const sim=new RoyaleSimulation(matchOptions({mode:'royale',session:'offline',training:false,bots:0,capacity:2,fill:false,building:true}));
- sim.options={...sim.options,training:true};sim.botLimit=0;
+ sim.botLimit=0;
  const player=sim.addPlayer('showcase',profile);
+ // Use the standard offline departure and world initialization, with a temporary second seat.
+ sim.addPlayer('guide',{...profile,name:'Guide'});
  sim.startRound();
- sim.map=sim.battleMap();
- resetBuilding(sim);
+ const kit=structuredClone({inventory:player.inventory,bank:player.bank,ammo:player.ammo,reserve:player.reserve,materials:player.materials});
+ if(!sim.beginBattle('manual'))throw Error('Offline Royale departure failed');
+ sim.players.delete('guide');
+ sim.finish=()=>{};sim.tickActivity=()=>{};sim.damage=()=>{};
+ Object.assign(player,kit);
+ sim.startedAt=sim.time-sim.route.duration-6;
+ const sceneStats=()=>sim.chests.length+' chests  ·  '+sim.vehicles.length+' vehicles  ·  '+sim.map.districts.length+' districts';
  const map=sim.map,sites=[0,3,2].map(i=>map.districts[i]);
  // Find clear ground near the landmark for the camera, movement and companion lane.
  function landing(site){
@@ -119,53 +91,118 @@ export function present(onExit,{view,profile}){
  #rfshow aside small{font-size:1.2vw;margin-bottom:1rem}
  #rfshow section{position:absolute;right:4%;top:14%;background:#041529d9;border-radius:8px;padding:.55em .9em;font:750 .78em system-ui}
  #rfshow section:empty{display:none}
+ #rfshow nav button{width:2.3vw}
+ #rfshow .preview{position:absolute;right:3%;top:16%;width:52%;height:67%;overflow:auto;border-radius:16px;background:#071829f5;border:1px solid #7fb7ce70;box-shadow:0 18px 70px #00132b9c;overscroll-behavior:contain}
+ #rfshow .preview[hidden]{display:none}
+ #rfshow .preview{scrollbar-color:#ffcf68 #112944}
  </style><div class="shade"></div><header>RAVELFRONT<nav></nav><button id="full">Full screen</button><button id="exit">Exit</button></header>
- <main><small></small><h1></h1><p></p><article></article><output></output></main><section></section>
+ <main><small></small><h1></h1><p></p><article></article><output></output></main><section></section><div hidden class="preview"></div>
  <footer><button id="back">← Back</button><button id="pause">Pause</button><button id="reset">Replay</button><button id="clean">Hide UI · H</button><button class="hot" id="next" style="margin-left:auto">Next →</button></footer>
  <aside><small>PREPARING RAVEL COAST</small>RAVELFRONT</aside>`;
  const $=s=>panel.querySelector(s),canvas=view.renderer.domElement,anchor=document.createComment('game canvas');
  const saved={settings:view.settings,ownerCamera:view.ownerCamera,buildMap:view.buildMap,cinematic:view.cinematic};
  const wasFull=!!document.fullscreenElement,held=new Set(),events=new AbortController();
- let index=0,site=0,t=0,last=0,raf,paused=false,closed=false,seq=0,angle=0,pitch=-.12,drag=null,script='',start=0,slot=1,piece='ramp',pending=false,jump=false,delay=.35,history=[],orbit=true,ready=false,clean=false,zoom=1,acc=0;
+ let cursor=0,index=0,site=0,t=0,last=0,raf,paused=false,closed=false,seq=0,angle=0,pitch=-.12,drag=null,script='',start=0,slot=1,piece='ramp',pending=false,jump=false,delay=.35,history=[],orbit=true,ready=false,clean=false,zoom=1,acc=0;
  function status(s){if($('output').textContent!==s)$('output').textContent=s}
  function button(label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=fn;$('article').append(b)}
  function run(name){script=name;start=t;paused=false;$('#pause').textContent='Pause'}
  function resetActor(){
   held.clear();history=[];script='';slot=1;pending=jump=false;angle=0;pitch=-.12;zoom=1;
   sim.inputs.clear();sim.playerAction(player.id,'emote-cancel');
-  if(sim.builds.length){sim.map=sim.battleMap();resetBuilding(sim)}
+  if(sim.builds.length){sim.builds=[];sim.buildVersion++;rebuildMap(sim)}
   Object.assign(player,places[site],{yaw:0,pitch,vy:0,vx:0,vz:0,grounded:true,flight:'ground',building:false,slot,health:100,emote:null,use:null,nextBuild:0,buildBufferedUntil:0});
   view.buildMap=sim.map;view.cameraBoom=null;
  }
  function deploy(i){
   site=i;resetActor();orbit=true;run('fly');
-  status(sites[i].name+'   /   Drag to orbit • Scroll to zoom');
+  status(sites[i].name+'   /   '+sceneStats());
  }
  function place(type){orbit=false;script='';piece=type;pending=true;status('Placing '+type+'…')}
  function switchItem(){slot=(slot+1)%3;status(['Pickaxe','Sprinter','Scatter'][slot])}
  function demo(){resetActor();orbit=false;run('route');status('01   /   Place a ramp')}
  function race(d){resetActor();delay=d;orbit=true;run('race');status('Simulated delay   /   '+Math.round(d*1000)+' ms')}
  function celebrate(id){sim.playerAction(player.id,'emote-cancel');sim.playerAction(player.id,'emote-'+id);run('pose');orbit=true}
+ const panelBox=$('.preview'),shadow=panelBox.attachShadow({mode:'open'});
+ for(const css of document.querySelectorAll('head link[rel="stylesheet"],head style'))shadow.append(css.cloneNode(true));
+ const overrides=document.createElement('style');
+ overrides.textContent=`
+ :host{font:16px system-ui;color:white}*{box-sizing:border-box}
+ .content{padding:16px;min-height:100%;pointer-events:none;overflow-wrap:anywhere}
+ .yard-mode-grid{display:grid!important;grid-template-columns:1fr 1fr!important;gap:12px!important}
+ .yard-mode-card{height:auto!important;min-height:0!important;opacity:1!important;display:flex!important;flex-direction:column!important;position:relative!important;overflow:hidden!important;padding:0!important}
+ .mode-card-art{position:relative!important;display:block!important;width:100%!important;height:15vh!important}
+ .mode-card-art img{width:100%;height:100%;object-fit:cover}
+ .mode-card-copy{position:relative!important;inset:auto!important;padding:10px!important;display:block!important}
+ .mode-card-copy>*{display:block}
+ .frontier-leaderboard,.social-grid,.social-person{position:relative!important;inset:auto!important;width:100%!important;height:auto!important;max-height:none!important}
+ .social-person{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#173349;padding:12px;margin:6px 0;border-radius:8px}
+ .social-person small{display:block;color:#8ae1cd}button{color:white;background:#1c405a;border:0;border-radius:6px;padding:8px}
+ #egg-shop{width:1100px;height:760px;position:relative;overflow:auto;zoom:var(--fit)}
+ #egg-shop *{animation:none!important}
+ .content :is(.shop-body,.shop-grid,.shop-catalog,.shop-content,.frontier-board-ranks){max-height:none!important;height:auto!important;overflow:visible!important}
+ `;shadow.append(overrides);
+ const content=document.createElement('div');content.className='content';content.inert=true;shadow.append(content);
+ function feature(){
+  panelBox.hidden=index<8||index>12;
+  content.replaceChildren();panelBox.scrollTop=0;
+  if(panelBox.hidden)return;
+  const model=menuModel();
+  if(index===8){
+   content.innerHTML=modeMarkup(model.party?.selection,false,1);
+   content.querySelector('p')?.remove();
+   EXPERIENCES.forEach((mode,i)=>button(mode.name,()=>{
+    status(mode.description+' • '+mode.detail);
+    const card=content.querySelectorAll('.yard-mode-card')[i];
+    if(card){for(const m of content.querySelectorAll('.yard-mode-card'))m.style.outline='';card.style.outline='3px solid #ffcf68';card.scrollIntoView({block:'nearest'})}
+   }));
+   status('Zombies is paused. Training is the offline practice mode.');
+  }
+  if(index===9||index===10){
+   const shop=new EggShop({view,wallet:eggWallet,getProfile:()=>profile,setProfile:()=>{},rankRewards});
+   shop.embedded=true;shop.tab=index===9?'shop':'locker';
+   const show=category=>{
+    content.innerHTML='<div id="egg-shop"></div>';
+    shop.root=content.firstChild;shop.root.style.setProperty('--fit',Math.max(.36,(panelBox.clientWidth-34)/1100));
+    shop.category=category;shop.page=0;shop.render();panelBox.scrollTop=0;
+   };
+   show('all');button(index===9?'Discover':'My collection',()=>show('all'));
+   button('Outfits',()=>show('outfit'));if(index===9)button('Bundles',()=>show('bundles'));
+   status(index===9?'Preview only • Purchases disabled':eggWallet.value.owned.length+' owned items • Preview only');
+  }
+  if(index===11){
+   const board=tab=>{content.innerHTML='<div class="frontier-leaderboard">'+leaderboardMarkup({...model,leaderboardTab:tab,expanded:true})+'</div>'};
+   board(model.leaderboardTab);
+   button('Wins',()=>board('wins'));button('Kills',()=>board('kills'));
+   if(!model.leaderboards)status('Live standings unavailable • Wins and eliminations are tracked separately.');
+  }
+  if(index===12){
+   const roster=[{id:'demo1',name:'Harbor',presence:'online',inviteable:true},{id:'demo2',name:'Sky',presence:'offline'}];
+   const show=joined=>{content.innerHTML=socialMarkup({leader:'me',privacy:'closed',state:'idle',members:[{id:'me',profile:{name:'Presenter'}},...(joined?[{id:'demo1',profile:{name:'Harbor'}}]:[])]},'me',{friends:roster,online:[],total:0,requests:[],invitations:[],blocked:[],self:{code:'DEMO'}},'friends')};
+   show(false);button('Simulate joining',()=>show(true));button('Reset party',()=>show(false));
+  }
+ }
  function chapter(n){
-  if(n>=7)return exit();
-  index=Math.max(0,n);t=0;site=index===5?2:0;resetActor();orbit=true;run('portrait');
+  if(n>=order.length)return exit();
+  cursor=Math.max(0,n);index=order[cursor];t=0;site=index===5?2:index===3||index===4||index===0?0:cursor%3;resetActor();orbit=true;run('portrait');
   const [a,b,c,d]=story[index];
   panel.classList.toggle('field',index>=2&&index<=4);
-  $('main small').textContent='0'+(index+1)+'   /   '+a;$('h1').textContent=b;$('p').textContent=c;status(d);
+  $('main small').textContent=String(cursor+1).padStart(2,'0')+'   /   '+a;$('h1').textContent=b;$('p').textContent=c;status(d);
   $('article').replaceChildren();$('section').textContent='';
-  [...$('nav').children].forEach((b,i)=>b.classList.toggle('hot',i<=index));
+  [...$('nav').children].forEach((b,i)=>b.classList.toggle('hot',i<=cursor));
   $('#next').textContent=index===6?'Finish ✓':'Next →';
   $('main').animate([{opacity:0,translate:'0 14px'},{opacity:1,translate:'0 0'}],{duration:420});
+  feature();
+  if(index===7||index===13||index===14||index===15){deploy(site);status(d)}
   if(index===0)celebrate('salute');
   if(index===1)['Capitol Technology University','The CEO Views','XDA'].forEach((label,i)=>button(label,()=>{deploy(i);status(['AI in game development • How does a developer use AI?','NPCs and procedural worlds • What can a game generate?','A Claude Code experiment • Could I do this with multiplayer?'][i])}));
-  if(index===2){sites.forEach((s,i)=>button(s.name,()=>deploy(i)));button('Take control',()=>{orbit=false;script='';status('WASD to move • Drag to look • Space to jump')});deploy(0)}
+  if(index===2){status(sceneStats());sites.forEach((s,i)=>button(s.name,()=>deploy(i)));button('Take control',()=>{orbit=false;script='';status('WASD to move • Drag to look • Space to jump')});deploy(0)}
   if(index===3){button('Run sequence',demo);button('Ramp · B',()=>place('ramp'));button('Wall · V',()=>place('wall'));button('Swap · I',switchItem);button('Jump',()=>jump=true);demo()}
   if(index===4){[0,200,500].forEach(ms=>button(ms+' ms',()=>race(ms/1000)));race(.2)}
   if(index===5){button('Coast Shuffle',()=>celebrate('shuffle'));button('Rally Cheer',()=>celebrate('cheer'));button('Field Salute',()=>celebrate('salute'));celebrate('shuffle');status('Class vote   /   New content or smoother matches?')}
   if(index===6)celebrate('cheer');
  }
  function pause(){paused=!paused;$('#pause').textContent=paused?'Resume':'Pause'}
- function toggle(){clean=!clean;for(const node of panel.querySelectorAll('header,footer,main,section,.shade'))node.style.display=clean?'none':''}
+ function toggle(){clean=!clean;for(const node of panel.querySelectorAll('header,footer,main,section,.shade,.preview'))node.style.display=clean?'none':''}
  function key(e){
   e.stopImmediatePropagation();if(e.metaKey||e.ctrlKey||e.altKey)return;
   const k=e.key.toLowerCase();
@@ -173,11 +210,11 @@ export function present(onExit,{view,profile}){
   if(k==='tab'||k==='enter')return;
   e.preventDefault();if(e.repeat)return;
   if(k==='escape')return exit();
-  if(k==='arrowright')return chapter(index+1);
-  if(k==='arrowleft')return chapter(index-1);
+  if(k==='arrowright')return chapter(cursor+1);
+  if(k==='arrowleft')return chapter(cursor-1);
   if(k==='h')return toggle();
   if(k==='p')return pause();
-  if(k==='r')return chapter(index);
+  if(k==='r')return chapter(cursor);
   if(index!==2&&index!==3)return;
   if(['a','s','d','w',' '].includes(k)){orbit=false;script='';held.add(k);if(k===' ')jump=true}
   if(k==='b'||k==='v')place(k==='b'?'ramp':'wall');
@@ -193,14 +230,14 @@ export function present(onExit,{view,profile}){
    if(u>2.75){slot=2;script='';status('03   /   Scatter equipped • WASD to move • Drag to look • Space to jump')}
   }
   if(raceMode)strafe=Math.cos(u*2.2);
-  if(Math.hypot(player.x-places[site].x,player.z-places[site].z)>19||player.y<-.5){resetActor();status('Back at the checkpoint')}
+  if((index!==2&&Math.hypot(player.x-places[site].x,player.z-places[site].z)>19)||player.y<-.5){resetActor();status('Back at the checkpoint')}
   const before=sim.builds.length;
   sim.setInput(player.id,{seq:++seq,yaw:orbit?0:angle,pitch,forward,strafe,jump,slot,swapSlot:-1,perspective:'third',viewBlend:1,buildMode:pending,buildType:piece,buildMaterial:'wood',buildRotation:0,fire:pending});
-  sim.tick(dt);
+  sim.startedAt=sim.time-sim.route.duration-6;sim.tick(dt);
   if(pending)status(sim.builds.length>before?'Placed '+piece+' • '+sim.builds.length+' built':'Move a step and try another angle');
   jump=pending=false;
  }
- let initialized=false,firstScan=true,removeShell,seenRevision=-1;
+ let initialized=false,firstScan=true;
  function frame(now){
   if(closed)return;
   try{
@@ -220,14 +257,14 @@ export function present(onExit,{view,profile}){
      }while(performance.now()<until&&details.queue?.some(c=>!c.detail&&details.distance(c,point)<48));
      if(details.queue?.some(c=>!c.detail&&details.distance(c,point)<48)){raf=requestAnimationFrame(frame);return}
     }
-    removeShell=structureLayer(view,map);
+
     initialized=true;
    }
    if(ready&&now-last<15.5){raf=requestAnimationFrame(frame);return}
    const dt=Math.min(.067,(now-last)/1000);last=now;
    if(!paused&&ready){acc+=dt;while(acc>=1/60){step();acc-=1/60}}
    const state=sim.snapshot(),p=state.players.find(o=>o.id===player.id),u=t-start;
-   p.perspective='third';state.royale.practice=false;
+   p.perspective='third';
    if(index===4){
     if(!paused||!history.length)history.push({t,p:{...p}});
     while(history.length>1&&history[1].t<=t-delay)history.shift();
@@ -246,11 +283,6 @@ export function present(onExit,{view,profile}){
     const height=raceMode?5:1.55+f*49;
     view.ownerCamera={x:x+Math.sin(yaw)*radius,y:p.y+height,z:z+Math.cos(yaw)*radius,yaw:yaw+(panel.classList.contains('field')||clean?0:.27),pitch:-Math.atan2(height-1.12,radius)+pitch+.12};
    }
-   const stream=view.world.userData.details;
-   if(stream&&seenRevision!==stream.revision){
-    for(const cell of stream.cells)expandDetail(cell.detail);
-    seenRevision=stream.revision;
-   }
    view.update(state,p,p,paused?0:dt,true,false,profile);
    if(!ready&&!view.mapBuild&&!view.mapCompile){ready=true;$('aside').style.opacity='0'}
    raf=requestAnimationFrame(frame);
@@ -258,13 +290,13 @@ export function present(onExit,{view,profile}){
  }
  function exit(){
   if(closed)return;closed=true;events.abort();cancelAnimationFrame(raf);
-  removeShell?.();anchor.replaceWith(canvas);Object.assign(view,saved);view.cameraBoom=null;view.resize();
+  anchor.replaceWith(canvas);Object.assign(view,saved);view.cameraBoom=null;view.resize();
   if(!wasFull&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});
   panel.close();panel.remove();onExit();
  }
- story.forEach(([title],i)=>{const b=document.createElement('button');b.title=title;b.setAttribute('aria-label',title);b.onclick=()=>chapter(i);$('nav').append(b)});
- $('#back').onclick=()=>chapter(index-1);$('#next').onclick=()=>chapter(index+1);
- $('#reset').onclick=()=>chapter(index);$('#exit').onclick=exit;$('#pause').onclick=pause;$('#clean').onclick=toggle;
+ order.forEach((id,i)=>{const title=story[id][0];const b=document.createElement('button');b.title=title;b.setAttribute('aria-label',title);b.onclick=()=>chapter(i);$('nav').append(b)});
+ $('#back').onclick=()=>chapter(cursor-1);$('#next').onclick=()=>chapter(cursor+1);
+ $('#reset').onclick=()=>chapter(cursor);$('#exit').onclick=exit;$('#pause').onclick=pause;$('#clean').onclick=toggle;
  $('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>status('Use browser full screen'));
  panel.oncancel=exit;
  const listen=(target,name,fn)=>target.addEventListener(name,fn,{capture:true,signal:events.signal});
@@ -275,6 +307,6 @@ export function present(onExit,{view,profile}){
  listen(canvas,'wheel',e=>zoom=Math.max(.7,Math.min(2,zoom+e.deltaY*.001)));
  listen(canvas,'dblclick',toggle);
  canvas.before(anchor);panel.prepend(canvas);document.body.append(panel);panel.showModal();
- view.settings={...saved.settings,perspective:'third',quality:'high',fpsLimit:60};
+ view.settings={...saved.settings,perspective:'third',fpsLimit:60};
  view.cinematic=null;view.resize();chapter(0);last=performance.now();raf=requestAnimationFrame(frame);
 }

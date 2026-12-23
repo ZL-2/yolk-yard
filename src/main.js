@@ -594,7 +594,7 @@ function settingsMenu() {
         const {present}=await import('./presenter.js');
         if(!launch.isConnected||!dialog.open||screen!=='menu'||!developerChatToken())return;
         presenting=true;
-        present(()=>{presenting=false;keys.clear();lastTime=performance.now()},{view,profile});
+        present(()=>{presenting=false;keys.clear();lastTime=performance.now()},{view,profile,menuModel,eggWallet,rankRewards});
       }catch(err){presenting=false;console.error(err);launch.textContent='Retry Presenter Mode'}
       finally{launch.disabled=false;if(launch.textContent.startsWith('Preparing'))launch.textContent='Presenter Mode'}
     };

@@ -23,7 +23,7 @@ jobs:
           fetch-depth: 0
       - name: Verify isolated presenter patch against live Pages code
         run: |
-          base=394bf23b9e68304c3c6701a2e6234c4843253b8c
+          base=144543de2b5a3154e0d47c5d598be57520457431
           test "$(curl -fsSL --retry 3 https://zl-2.github.io/yolk-yard/version.json | jq -r .build)" = "$base"
           git restore --source=898a6d76fd5a06a36d76080ca2b72e481ebcc085 --worktree server
           git diff --exit-code "$base" HEAD -- server
@@ -56,7 +56,7 @@ jobs:
           page.on('console',msg=>{if(msg.type()==='error')console.log(msg.text().slice(0,500))});
           page.on('pageerror',e=>console.error(e));
           await page.goto('http://localhost:4173/');
-          page.setDefaultTimeout(90000);
+          page.setDefaultTimeout(120000);
           await page.waitForFunction(()=>window.openShow);
           await page.waitForTimeout(2500);
           await page.evaluate(()=>window.openShow());
@@ -64,24 +64,17 @@ jobs:
           await page.evaluate(()=>{window.showStart=performance.now();document.querySelector('#settings-panel-video .primary').click()});
           await page.waitForFunction(()=>document.querySelector('#rfshow aside')?.style.opacity==='0');
           console.log("DETAILS",await page.evaluate(()=>[performance.now()-window.showStart,window.testView.world.userData.details.diagnostics(),window.testView.world.children.length]));
-          for(let i=0;i<7;i++){
-            if(i===0||i===2){
+          for(let i=0;i<16;i++){
+            if([3,4,8,9,10,11].includes(i)){
               assert.ok(await page.evaluate(()=>window.testView.world.userData.details.loaded>0));
-              if(i===0){
-                await page.evaluate(()=>{
-                  const v=window.testView,layer=v.scene.getObjectByName('Ravel Coast structural shell');
-                  if(!layer?.children.length)throw Error('Missing shell');
-                  window.hiddenCells=v.world.userData.details.cells.flatMap(c=>[c.coarse,c.detail]).filter(g=>g?.visible);
-                  for(const g of window.hiddenCells)g.visible=false;
-                });
-                await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))));
-              }
-              const photo=await page.screenshot({type:'jpeg',quality:68});
+              if(i===3)assert.match(await page.locator('#rfshow output').innerText(),/[1-9]\d* chests/);
+              if(i>=4)assert.ok(await page.evaluate(()=>document.querySelector('#rfshow .preview').shadowRoot.querySelector('.content').children.length>0));
+              await page.waitForTimeout(400);
+              const photo=await page.screenshot({type:'jpeg',quality:49});
               for(const chunk of photo.toString('base64').match(/.{1,4000}/g))console.log('FRAME'+i+' '+chunk);
             }
-            if(i===0)await page.evaluate(()=>{for(const g of window.hiddenCells)g.visible=true});
             console.log(await page.locator('#rfshow h1').innerText());
-            if(i===3)await page.waitForFunction(()=>/^[1-9]/.test(document.querySelector('#rfshow section')?.textContent||''));
+            if(i===5)await page.waitForFunction(()=>/^[1-9]/.test(document.querySelector('#rfshow section')?.textContent||''));
             await page.waitForTimeout(500);
             await page.keyboard.press('ArrowRight');
           }
