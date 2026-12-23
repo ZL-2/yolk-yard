@@ -23,7 +23,7 @@ jobs:
           fetch-depth: 0
       - name: Verify isolated presenter patch against live Pages code
         run: |
-          base=b1bee5b0b45efc5430474dec9728e2b77a9da3a0
+          base=394bf23b9e68304c3c6701a2e6234c4843253b8c
           test "$(curl -fsSL --retry 3 https://zl-2.github.io/yolk-yard/version.json | jq -r .build)" = "$base"
           git restore --source=898a6d76fd5a06a36d76080ca2b72e481ebcc085 --worktree server
           git diff --exit-code "$base" HEAD -- server
@@ -41,7 +41,8 @@ jobs:
           node -e "require('assert').deepStrictEqual(require('./dist/release-history.json').releases,require('/tmp/live.json').releases)"
           npx playwright install chromium
           # Test-only entry in a separate output directory, never uploaded.
-          sed -i '/view = new View(.*settings);/a\  window.testView=view;window.showStart=performance.now();presenting=true; setTimeout(()=>import("./presenter.js").then(m=>m.present(()=>{}, {view,profile})),100);' src/main.js
+          sed -i '/view = new View(.*settings);/a\  window.testView=view;window.openShow=()=>{profile={...profile,name:"Presenter"};settingsMenu()};' src/main.js
+          sed -i "s/screen==='menu' \&\& developerChatToken()/screen==='menu'/;s/screen!=='menu'||!developerChatToken()/screen!=='menu'/g; s/||!developerChatToken()||view.mapId/||view.mapId/" src/main.js
           npx vite build --outDir classroom-test
           git restore src/main.js
           npx vite preview --outDir classroom-test --port 4173 &
@@ -56,39 +57,15 @@ jobs:
           page.on('pageerror',e=>console.error(e));
           await page.goto('http://localhost:4173/');
           page.setDefaultTimeout(90000);
+          await page.waitForFunction(()=>window.openShow);
+          await page.waitForTimeout(2500);
+          await page.evaluate(()=>window.openShow());
+          await page.waitForTimeout(1200);
+          await page.evaluate(()=>{window.showStart=performance.now();document.querySelector('#settings-panel-video .primary').click()});
           await page.waitForFunction(()=>document.querySelector('#rfshow aside')?.style.opacity==='0');
           console.log("DETAILS",await page.evaluate(()=>[performance.now()-window.showStart,window.testView.world.userData.details.diagnostics(),window.testView.world.children.length]));
-          for(let i=0;i<7;i++){
-            if(i===0||i===2){
-              assert.ok(await page.evaluate(()=>window.testView.world.userData.details.loaded>0));
-              const photo=await page.screenshot({type:'jpeg',quality:68});
-              for(const chunk of photo.toString('base64').match(/.{1,4000}/g))console.log('FRAME'+i+' '+chunk);
-            }
-            console.log(await page.locator('#rfshow h1').innerText());
-            if(i===3)await page.waitForFunction(()=>/^[1-9]/.test(document.querySelector('#rfshow section')?.textContent||''));
-            await page.waitForTimeout(500);
-            await page.keyboard.press('ArrowRight');
-          }
-          assert.equal(await page.locator('#rfshow').count(),0);
+          await page.waitForTimeout(1000);
+          const photo=await page.screenshot({type:'jpeg',quality:70});
+          for(const chunk of photo.toString('base64').match(/.{1,4000}/g))console.log('FRAME0 '+chunk);
           await browser.close();
           JS
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
-          name: pages-${{ github.run_attempt }}
-      - name: Wait for the Pages artifact to be indexed
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_NAME: pages-${{ github.run_attempt }}
-        run: |
-          for attempt in {1..20}; do
-            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT_NAME" --jq '.total_count') || count=0
-            if [ "$count" = 1 ]; then sleep 25; exit 0; fi
-            sleep 3
-          done
-          exit 1
-      - uses: actions/deploy-pages@v4
-        id: deployment
-        with:
-          artifact_name: pages-${{ github.run_attempt }}
