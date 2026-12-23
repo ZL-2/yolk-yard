@@ -148,19 +148,20 @@ export function present(onExit,{view,profile}){
   if(pending)status(sim.builds.length>before?'Placed '+piece+' • '+sim.builds.length+' built':'Move a step and try another angle');
   jump=pending=false;
  }
- let initialized=false;
+ let initialized=false,firstScan=true;
  function frame(now){
   if(closed)return;
   try{
    if(!initialized){
     view.loadMap(map.id);
     if(view.mapBuild){
-     view.advanceMapBuild(view.mapBuild,13);
+     if(!view.mapBuild.done)view.advanceMapBuild(view.mapBuild,13);
      view.finishMapBuild();
      if(view.mapBuild){raf=requestAnimationFrame(frame);return}
     }
     const details=view.world.userData.details;
     if(details){
+     if(firstScan){details.scanAt=undefined;firstScan=false}
      const point=places[site],until=performance.now()+12;
      do{
       details.update(point,{quality:'high',time:view.clock});

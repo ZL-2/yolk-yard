@@ -580,15 +580,23 @@ function settingsMenu() {
     const launch=document.createElement('button');
     launch.type='button';launch.className='primary';launch.textContent='Presenter Mode';
     dialog.querySelector('#settings-panel-video').prepend(launch);
+    // Use the existing Royale warmup cache while the owner is in Video settings.
+    const warmShowcase=()=>{
+      if(!launch.isConnected||!dialog.open||launch.disabled||presenting||screen!=='menu'||!developerChatToken()||view.mapId==='sunnybreak'||view.preparedBattle?.done)return;
+      if(!launch.offsetWidth||document.hidden)return;
+      view.prepareBattleMap();
+      requestAnimationFrame(warmShowcase);
+    };
+    requestAnimationFrame(warmShowcase);
     launch.onclick=async()=>{
-      launch.disabled=true;
+      launch.disabled=true;launch.textContent='Preparing Ravel Coast…';
       try{
         const {present}=await import('./presenter.js');
         if(!launch.isConnected||!dialog.open||screen!=='menu'||!developerChatToken())return;
         presenting=true;
         present(()=>{presenting=false;keys.clear();lastTime=performance.now()},{view,profile});
       }catch(err){presenting=false;console.error(err);launch.textContent='Retry Presenter Mode'}
-      finally{launch.disabled=false}
+      finally{launch.disabled=false;if(launch.textContent.startsWith('Preparing'))launch.textContent='Presenter Mode'}
     };
   }
 }

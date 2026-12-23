@@ -41,7 +41,7 @@ jobs:
           node -e "require('assert').deepStrictEqual(require('./dist/release-history.json').releases,require('/tmp/live.json').releases)"
           npx playwright install chromium
           # Test-only entry in a separate output directory, never uploaded.
-          sed -i '/view = new View(.*settings);/a\  window.testView=view; presenting=true; setTimeout(()=>import("./presenter.js").then(m=>m.present(()=>{}, {view,profile})),100);' src/main.js
+          sed -i '/view = new View(.*settings);/a\  window.testView=view;window.showStart=performance.now();presenting=true; setTimeout(()=>import("./presenter.js").then(m=>m.present(()=>{}, {view,profile})),100);' src/main.js
           npx vite build --outDir classroom-test
           git restore src/main.js
           npx vite preview --outDir classroom-test --port 4173 &
@@ -51,15 +51,16 @@ jobs:
           import assert from 'node:assert/strict';
           import fs from 'node:fs';
           const browser=await chromium.launch({args:['--enable-unsafe-swiftshader']});
-          const page=await browser.newPage();
+          const page=await browser.newPage({viewport:{width:960,height:540}});
           page.on('console',msg=>{if(msg.type()==='error')console.log(msg.text().slice(0,500))});
           page.on('pageerror',e=>console.error(e));
           await page.goto('http://localhost:4173/');
           page.setDefaultTimeout(90000);
           await page.waitForFunction(()=>document.querySelector('#rfshow aside')?.style.opacity==='0');
-          console.log("DETAILS",await page.evaluate(()=>[performance.now(),window.testView.world.userData.details.diagnostics(),window.testView.world.children.length]));
+          console.log("DETAILS",await page.evaluate(()=>[performance.now()-window.showStart,window.testView.world.userData.details.diagnostics(),window.testView.world.children.length]));
           for(let i=0;i<7;i++){
             if(i===0||i===2){
+              assert.ok(await page.evaluate(()=>window.testView.world.userData.details.loaded>0));
               const photo=await page.screenshot({type:'jpeg',quality:68});
               for(const chunk of photo.toString('base64').match(/.{1,4000}/g))console.log('FRAME'+i+' '+chunk);
             }
@@ -71,3 +72,23 @@ jobs:
           assert.equal(await page.locator('#rfshow').count(),0);
           await browser.close();
           JS
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+          name: pages-${{ github.run_attempt }}
+      - name: Wait for the Pages artifact to be indexed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: pages-${{ github.run_attempt }}
+        run: |
+          for attempt in {1..20}; do
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT_NAME" --jq '.total_count') || count=0
+            if [ "$count" = 1 ]; then sleep 25; exit 0; fi
+            sleep 3
+          done
+          exit 1
+      - uses: actions/deploy-pages@v4
+        id: deployment
+        with:
+          artifact_name: pages-${{ github.run_attempt }}
