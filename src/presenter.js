@@ -1,3 +1,4 @@
+import {careerSummary} from './career.js';
 import {EggShop} from './egg-shop.js';
 import {modeMarkup,EXPERIENCES,socialMarkup} from './lobby-ui.js';
 import {leaderboardMarkup} from './leaderboard-ui.js';
@@ -19,7 +20,7 @@ const story=[
 ];
 const extra=[
  ['THE ORIGINAL PLAN','Could my friends play together?','I wanted 25 people online at once, six modes and a game that felt polished. Those were my targets.','The first test was simpler. Could two computers even join the same match?'],
- ['GAME MODES','Same controls, different decisions','Pick a mode to see how its rules change the game.',''],
+ ['GAME MODES','Pick a mode','One map rewards survival. Another gives you a new fight seconds after you lose.',''],
  ['ITEM SHOP','What is a win worth?','Players earn Marks through play. They can spend them on outfits or a matching set without changing combat stats.',''],
  ['LOCKER','My loadout','The Locker keeps the items I own. I can change the look of my character, weapons and even the way I land.',''],
  ['FRONTIER LEADERS','What counts as skill?','Kills reward taking fights. Wins reward surviving them. Each mode tracks its own results.','Should one win count more than ten eliminations?'],
@@ -29,8 +30,9 @@ const extra=[
  ['WHAT I LEARNED','What would I do next?','I still want to learn how to reach more players without paid ads and how to tell which updates bring them back.','Next time I would test multiplayer earlier and ask players what frustrated them after each round.']
 ];
 story.push(...extra);
-const order=[0,7,1,2,8,3,13,4,9,10,11,12,14,5,15,6];
-export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards}){
+story.push(['CAREER','How am I improving?','The Career page records my own results. I can compare them across modes, even when I’m outside the top 25.','']);
+const order=[0,7,1,2,8,3,13,4,9,10,11,16,12,14,5,15,6];
+export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards,stats}){
  const sim=new RoyaleSimulation(matchOptions({mode:'royale',session:'offline',training:false,bots:0,capacity:2,fill:false,building:true}));
  sim.botLimit=0;
  const player=sim.addPlayer('showcase',profile);
@@ -137,13 +139,13 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards}){
  .frontier-leaderboard,.social-grid,.social-person{position:relative!important;inset:auto!important;width:100%!important;height:auto!important;max-height:none!important}
  .social-person{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#173349;padding:12px;margin:6px 0;border-radius:8px}
  .social-person small{display:block;color:#8ae1cd}button{color:white;background:#1c405a;border:0;border-radius:6px;padding:8px}
- #egg-shop{width:1100px;height:760px;position:relative;overflow:auto;zoom:var(--fit)}
+ #egg-shop{width:940px;height:760px;position:relative;overflow:auto;zoom:var(--fit)}
  #egg-shop *{animation:none!important}
  .content :is(.shop-body,.shop-grid,.shop-catalog,.shop-content,.frontier-board-ranks){max-height:none!important;height:auto!important;overflow:visible!important}
  `;shadow.append(overrides);
  const content=document.createElement('div');content.className='content';content.inert=true;shadow.append(content);
  function feature(){
-  panelBox.hidden=index<8||index>12;
+  panelBox.hidden=(index<8||index>12)&&index!==16;
   content.replaceChildren();panelBox.scrollTop=0;
   if(panelBox.hidden)return;
   const model=menuModel();
@@ -162,7 +164,7 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards}){
    shop.embedded=true;shop.tab=index===9?'shop':'locker';
    const show=category=>{
     content.innerHTML='<div id="egg-shop"></div>';
-    shop.root=content.firstChild;shop.root.style.setProperty('--fit',Math.max(.36,(panelBox.clientWidth-34)/1100));
+    shop.root=content.firstChild;shop.root.style.setProperty('--fit',Math.max(.4,(panelBox.clientWidth-34)/940));
     shop.category=category;shop.page=0;shop.render();panelBox.scrollTop=0;
    };
    show('all');button(index===9?'Discover':'My collection',()=>show('all'));
@@ -175,6 +177,16 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards}){
    button('Wins',()=>board('wins'));button('Kills',()=>board('kills'));
    if(!model.leaderboards)status('Live standings unavailable • Wins and eliminations are tracked separately.');
   }
+  if(index===16){
+   const show=mode=>{
+    const c=careerSummary(stats,eggWallet.value,mode);
+    content.innerHTML='<div style="padding:5%"><small style="color:#ffce62;letter-spacing:3px">CAREER / '+mode.toUpperCase()+'</small><h2>Personal record</h2></div>';
+    for(const [key,value] of Object.entries(c).filter(([k,v])=>typeof v==='number'&&Number.isFinite(v)&&!/time|date|since|last|at$|timestamp/i.test(k)).slice(0,7)){
+     const row=document.createElement('div');row.className='social-person';row.textContent=key.replace(/([A-Z])/g,' $1').toUpperCase();const score=document.createElement('strong');score.textContent=value.toLocaleString('en-US',{maximumFractionDigits:2});row.append(score);content.append(row)
+    }
+   };
+   show('all');button('All modes',()=>show('all'));button('Royale',()=>show('royale'));button('Free For All',()=>show('ffa'));
+  }
   if(index===12){
    const roster=[{id:'demo1',name:'Harbor',presence:'online',inviteable:true},{id:'demo2',name:'Sky',presence:'offline'}];
    const show=joined=>{content.innerHTML=socialMarkup({leader:'me',privacy:'closed',state:'idle',members:[{id:'me',profile:{name:'Presenter'}},...(joined?[{id:'demo1',profile:{name:'Harbor'}}]:[])]},'me',{friends:roster,online:[],total:0,requests:[],invitations:[],blocked:[],self:{code:'DEMO'}},'friends')};
@@ -183,7 +195,7 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards}){
  }
  function chapter(n){
   if(n>=order.length)return exit();
-  cursor=Math.max(0,n);index=order[cursor];t=0;site=index===5?2:index===3||index===4||index===0?0:cursor%3;resetActor();orbit=true;run('portrait');
+  cursor=Math.max(0,n);index=order[cursor];t=0;site=index===5?2:index>=8&&index<=12||index===16?0:index===3||index===4||index===0?0:cursor%3;resetActor();orbit=true;run('portrait');
   const [a,b,c,d]=story[index];
   panel.classList.toggle('field',index>=2&&index<=4);
   $('main small').textContent=String(cursor+1).padStart(2,'0')+'   /   '+a;$('h1').textContent=b;$('p').textContent=c;status(d);

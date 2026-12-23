@@ -64,8 +64,8 @@ jobs:
           await page.evaluate(()=>{window.showStart=performance.now();document.querySelector('#settings-panel-video .primary').click()});
           await page.waitForFunction(()=>document.querySelector('#rfshow aside')?.style.opacity==='0');
           console.log("DETAILS",await page.evaluate(()=>[performance.now()-window.showStart,window.testView.world.userData.details.diagnostics(),window.testView.world.children.length]));
-          for(let i=0;i<16;i++){
-            if([3,4,8,9,10,11].includes(i)){
+          for(let i=0;i<17;i++){
+            if([3,4,8,9,10,11,12].includes(i)){
               assert.ok(await page.evaluate(()=>window.testView.world.userData.details.loaded>0));
               if(i===3)assert.match(await page.locator('#rfshow output').innerText(),/[1-9]\d* chests/);
               if(i>=4)assert.ok(await page.evaluate(()=>document.querySelector('#rfshow .preview').shadowRoot.querySelector('.content').children.length>0));
@@ -73,7 +73,7 @@ jobs:
               const photo=await page.screenshot({type:'jpeg',quality:49});
               for(const chunk of photo.toString('base64').match(/.{1,4000}/g))console.log('FRAME'+i+' '+chunk);
             }
-            console.log(await page.locator('#rfshow h1').innerText());
+            console.log(await page.locator('#rfshow > main > h1').innerText());
             if(i===5)await page.waitForFunction(()=>/^[1-9]/.test(document.querySelector('#rfshow section')?.textContent||''));
             await page.waitForTimeout(500);
             await page.keyboard.press('ArrowRight');
