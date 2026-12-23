@@ -64,8 +64,48 @@ jobs:
           await page.evaluate(()=>{window.showStart=performance.now();document.querySelector('#settings-panel-video .primary').click()});
           await page.waitForFunction(()=>document.querySelector('#rfshow aside')?.style.opacity==='0');
           console.log("DETAILS",await page.evaluate(()=>[performance.now()-window.showStart,window.testView.world.userData.details.diagnostics(),window.testView.world.children.length]));
-          await page.waitForTimeout(1000);
-          const photo=await page.screenshot({type:'jpeg',quality:70});
-          for(const chunk of photo.toString('base64').match(/.{1,4000}/g))console.log('FRAME0 '+chunk);
+          for(let i=0;i<7;i++){
+            if(i===0||i===2){
+              assert.ok(await page.evaluate(()=>window.testView.world.userData.details.loaded>0));
+              if(i===0){
+                await page.evaluate(()=>{
+                  const v=window.testView,layer=v.scene.getObjectByName('Ravel Coast structural shell');
+                  if(!layer?.children.length)throw Error('Missing shell');
+                  window.hiddenCells=v.world.userData.details.cells.flatMap(c=>[c.coarse,c.detail]).filter(g=>g?.visible);
+                  for(const g of window.hiddenCells)g.visible=false;
+                });
+                await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))));
+              }
+              const photo=await page.screenshot({type:'jpeg',quality:68});
+              for(const chunk of photo.toString('base64').match(/.{1,4000}/g))console.log('FRAME'+i+' '+chunk);
+            }
+            if(i===0)await page.evaluate(()=>{for(const g of window.hiddenCells)g.visible=true});
+            console.log(await page.locator('#rfshow h1').innerText());
+            if(i===3)await page.waitForFunction(()=>/^[1-9]/.test(document.querySelector('#rfshow section')?.textContent||''));
+            await page.waitForTimeout(500);
+            await page.keyboard.press('ArrowRight');
+          }
+          assert.equal(await page.locator('#rfshow').count(),0);
+          assert.equal(await page.evaluate(()=>!!window.testView.scene.getObjectByName('Ravel Coast structural shell')),false);
           await browser.close();
           JS
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+          name: pages-${{ github.run_attempt }}
+      - name: Wait for the Pages artifact to be indexed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: pages-${{ github.run_attempt }}
+        run: |
+          for attempt in {1..20}; do
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT_NAME" --jq '.total_count') || count=0
+            if [ "$count" = 1 ]; then sleep 25; exit 0; fi
+            sleep 3
+          done
+          exit 1
+      - uses: actions/deploy-pages@v4
+        id: deployment
+        with:
+          artifact_name: pages-${{ github.run_attempt }}

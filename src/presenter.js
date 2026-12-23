@@ -1,3 +1,55 @@
+import {Group,BoxGeometry,InstancedMesh,Matrix4,Color,Float32BufferAttribute} from 'three';
+import {architectureMaterial,buildingSurface} from './architecture-surfaces.js';
+import {buildingStyle} from './royale-art.js';
+
+// Keep the physical shell independent of streamed detail batches. Use the same
+// map solids, cutouts, finishes and colors as streamedIslandSteps. A slight
+// inset keeps the normal atlas and trim in front on working drivers.
+function structureLayer(view,map){
+ const root=new Group(),geometry=new BoxGeometry(),byFinish=new Map();
+ root.name='Ravel Coast structural shell';
+ const palette=view.royaleView.kit.palette;
+ for(const b of map.authored||map.boxes){
+  if(b.buildId||b.editorObject||['tree','prop','roof-collider','door','parked-aircraft'].includes(b.kind))continue;
+  const house=map.buildings[b.building];
+  if(house?.editorHidden||!(b.w>0&&b.h>0&&b.d>0))continue;
+  const style=house&&buildingStyle(house);
+  const color=style?(b.color==='floor'||b.color==='stair'?style.wood:b.color==='rail'||b.color==='lintel'?style.trim:b.color==='foundation'?0x8e988a:style.wall):typeof b.color==='number'?b.color:palette[b.color]||0x9cb7aa;
+  const kind=b.surface||buildingSurface(b,house);
+  if(!byFinish.has(kind))byFinish.set(kind,[]);
+  byFinish.get(kind).push({b,color});
+ }
+ const matrix=new Matrix4(),tint=new Color();
+ for(const [kind,rows] of byFinish){
+  const mesh=new InstancedMesh(geometry,architectureMaterial(0xffffff,kind),rows.length);
+  const inset=n=>Math.max(n*.96,n-.024);
+  rows.forEach(({b,color},i)=>{
+   mesh.setMatrixAt(i,matrix.makeScale(inset(b.w),inset(b.h),inset(b.d)).setPosition(b.x,(b.y||0)+b.h/2,b.z));
+   mesh.setColorAt(i,tint.set(color));
+  });
+  mesh.frustumCulled=false;mesh.receiveShadow=true;root.add(mesh);
+ }
+ view.scene.add(root);
+ return ()=>{root.removeFromParent();for(const m of root.children)m.dispose();geometry.dispose()};
+}
+
+// Use regular float attributes for the near-field scene on WebGL drivers
+// that have trouble with three-component normalized integer vertex streams.
+function expandDetail(group){
+ if(!group||group.userData.presenterFloats)return;
+ group.userData.presenterFloats=true;
+ group.traverse(m=>{
+  const g=m.geometry;
+  if(!g?.userData.compactStatic||g.userData.shared)return;
+  for(const key of ['color','normal']){
+   const a=g.attributes[key];
+   if(!a?.normalized||a.itemSize!==3)continue;
+   const out=new Float32Array(3*a.count);
+   for(let i=0;i<a.count;i++){out[i*3]=a.getX(i);out[i*3+1]=a.getY(i);out[i*3+2]=a.getZ(i)}
+   g.setAttribute(key,new Float32BufferAttribute(out,3));
+  }
+ });
+}
 import {RoyaleSimulation} from './royale.js';
 import {matchOptions} from './match-options.js';
 import {resetBuilding} from './building.js';
@@ -148,7 +200,7 @@ export function present(onExit,{view,profile}){
   if(pending)status(sim.builds.length>before?'Placed '+piece+' • '+sim.builds.length+' built':'Move a step and try another angle');
   jump=pending=false;
  }
- let initialized=false,firstScan=true;
+ let initialized=false,firstScan=true,removeShell,seenRevision=-1;
  function frame(now){
   if(closed)return;
   try{
@@ -168,6 +220,7 @@ export function present(onExit,{view,profile}){
      }while(performance.now()<until&&details.queue?.some(c=>!c.detail&&details.distance(c,point)<48));
      if(details.queue?.some(c=>!c.detail&&details.distance(c,point)<48)){raf=requestAnimationFrame(frame);return}
     }
+    removeShell=structureLayer(view,map);
     initialized=true;
    }
    if(ready&&now-last<15.5){raf=requestAnimationFrame(frame);return}
@@ -193,6 +246,11 @@ export function present(onExit,{view,profile}){
     const height=raceMode?5:1.55+f*49;
     view.ownerCamera={x:x+Math.sin(yaw)*radius,y:p.y+height,z:z+Math.cos(yaw)*radius,yaw:yaw+(panel.classList.contains('field')||clean?0:.27),pitch:-Math.atan2(height-1.12,radius)+pitch+.12};
    }
+   const stream=view.world.userData.details;
+   if(stream&&seenRevision!==stream.revision){
+    for(const cell of stream.cells)expandDetail(cell.detail);
+    seenRevision=stream.revision;
+   }
    view.update(state,p,p,paused?0:dt,true,false,profile);
    if(!ready&&!view.mapBuild&&!view.mapCompile){ready=true;$('aside').style.opacity='0'}
    raf=requestAnimationFrame(frame);
@@ -200,7 +258,7 @@ export function present(onExit,{view,profile}){
  }
  function exit(){
   if(closed)return;closed=true;events.abort();cancelAnimationFrame(raf);
-  anchor.replaceWith(canvas);Object.assign(view,saved);view.cameraBoom=null;view.resize();
+  removeShell?.();anchor.replaceWith(canvas);Object.assign(view,saved);view.cameraBoom=null;view.resize();
   if(!wasFull&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});
   panel.close();panel.remove();onExit();
  }
