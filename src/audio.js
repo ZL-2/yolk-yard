@@ -1,9 +1,10 @@
+import {Recordings,playCue,trigger,beds,guns} from './coast-recordings.js';
 import {updateHelicopterAudio} from './helicopter-audio.js';
 import {ZombieSamples} from './zombies-samples.js';
 import {ZOMBIE_SOUNDS,updateZombiesAudio} from './zombies-audio.js';
 import {AdaptiveScore} from './adaptive-score.js';
 import {bulletPass} from './sound-spatial.js';
-import {wallDistance} from './physics.js';
+import {wallDistance,candidates,boxTop} from './physics.js';
 import {LobbyMusic} from './lobby-music.js';
 import {BossVoiceAudio} from './boss-voice-audio.js';
 import {FieldSamples,birdLocation} from './field-samples.js';
@@ -122,9 +123,9 @@ export class Sound {
  constructor(){this.score=new AdaptiveScore(this);this.occlusion=new Map();this.lobbyMusic=new LobbyMusic();this.ctx=null;this.volume=.45;this.effectsVolume=.85;this.ambienceVolume=.5;this.musicVolume=.3;this.enabled=true;this.voices=new Set();this.loops=new Map();this.cooldowns=new Map();this.listener=null;this.clock=0;this.lastAlive=0;this.wasStorm=false;this.wasExhausted=false;this.reloadTimers=[];this.bossAudio=new BossVoiceAudio(this);this.fieldSamples=new FieldSamples(this);this.zombieSamples=new ZombieSamples(this);}
  unlock(){
   this.lobbyMusic.unlock();
-  if(!this.ctx){const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){this.ctx=new Audio();this.master=this.ctx.createGain();this.compressor=this.ctx.createDynamicsCompressor();this.master.connect(this.compressor).connect(this.ctx.destination);this.scoreBus=this.ctx.createGain();this.scoreBus.gain.value=0;this.scoreBus.connect(this.master);this.master.gain.value=this.volume;const size=this.ctx.sampleRate*2;this.noiseBuffer=this.ctx.createBuffer(1,size,this.ctx.sampleRate);const a=this.noiseBuffer.getChannelData(0);let seed=12345;for(let i=0;i<size;i++){seed=(seed*1664525+1013904223)>>>0;a[i]=seed/2147483648-1;}}}
+  if(!this.ctx){const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){this.ctx=new Audio();this.recordings=new Recordings(this.ctx);for(const name of ['interface','combat','extra','foley','boots'])this.recordings.load(name);this.master=this.ctx.createGain();this.compressor=this.ctx.createDynamicsCompressor();this.master.connect(this.compressor).connect(this.ctx.destination);this.scoreBus=this.ctx.createGain();this.scoreBus.gain.value=0;this.scoreBus.connect(this.master);this.master.gain.value=this.volume;const size=this.ctx.sampleRate*2;this.noiseBuffer=this.ctx.createBuffer(1,size,this.ctx.sampleRate);const a=this.noiseBuffer.getChannelData(0);let seed=12345;for(let i=0;i<size;i++){seed=(seed*1664525+1013904223)>>>0;a[i]=seed/2147483648-1;}}}
   this.ctx?.resume().catch(()=>{});
-  void this.fieldSamples.load();
+  if(this.recordings&&!this.worldLoad)this.worldLoad=this.recordings.load('world')?.then(b=>{if(!b)this.fieldSamples.load()});
  }
  setVolumes(settings){this.volume=settings.volume??this.volume;this.effectsVolume=settings.effectsVolume??.85;this.ambienceVolume=settings.ambienceVolume??.5;this.musicVolume=settings.musicVolume??.3;this.lobbyMusic.setVolume(this.enabled?this.volume*this.musicVolume:0);if(this.master)this.master.gain.setTargetAtTime(this.enabled?this.volume:0,this.ctx.currentTime,.03);}
  updateLobby(inLobby,dt,hidden=false){this.lobbyMusic.update(inLobby,dt,hidden);}
@@ -148,12 +149,16 @@ export class Sound {
   source.start(at);source.stop(at+p.d+.01);return source;
  }
  cue(id,position=null,scale=1){
-  if(this.zombieSamples.play(id,position,scale))return;
-  const preset=SOUND_CUES[id];if(!preset)return;
+  if(!this.recordings?.data.has("boots")&&this.zombieSamples.play(id,position,scale))return;
+  const preset=SOUND_CUES[id];if(!preset){if(id.startsWith('z-'))playCue(this,id,position,scale,'effects');return;}
   const category=id==='victory'||id==='defeat'?'music':id.startsWith('ambient')?'ambience':'effects';
   const key=id+(position?Math.round(position.x/5)+':'+Math.round(position.z/5):'');
   if((this.cooldowns.get(key)||0)>this.clock)return;this.cooldowns.set(key,this.clock+.05);
   const radius=id==='blackout-siren'?125:id.startsWith('step-')?26:id.includes('chest')?16:id.includes('impact')||id.includes('hit')||id==='ricochet'?30:(id==='supply-land'||id==='supply-cut')?110:id==='ambient-bell'?95:id.includes('glider')?24:id==='land'||id==='jump'?20:45;
+  if(playCue(this,id,position?{...position,radius}:null,scale,category)){
+   if(category==='music'||id.startsWith('step-')||id.startsWith('ambient'))return;
+   scale*=.28;
+  }
   preset.forEach(p=>this.layer(p,position?{...position,radius}:null,category,scale));
  }
  tone(freq,duration=.09,type='sine',volume=.15,end=0){this.layer(note(freq,duration,volume,type,end));}
@@ -162,8 +167,10 @@ export class Sound {
   if(distance<7)this.score.activity();
   const spec=FIREARM_SOUNDS[id]||FIREARM_SOUNDS.sprinter,sp=this.spatial(position?{...position,radius:id==='thumper'?190:['needle','anchor','peeper'].includes(id)?170:125}:null),volume=(suppressed?.19:.5)*this.effectsVolume*sp.gain/(position?1:1+distance/15);if(volume<.0002)return;
   this.shotBuffers??=new Map();const variant=(this.shotCounter=(this.shotCounter||0)+1)%3,key=id+':'+variant;
-  if(!this.shotBuffers.has(key)){const wave=synthesizeShot(id,this.ctx.sampleRate,variant),buffer=this.ctx.createBuffer(1,wave.length,this.ctx.sampleRate);buffer.getChannelData(0).set(wave);this.shotBuffers.set(key,buffer);}
-  const source=this.ctx.createBufferSource(),gain=this.ctx.createGain(),pan=this.ctx.createStereoPanner(),filter=this.ctx.createBiquadFilter();source.buffer=this.shotBuffers.get(key);
+  const clip=this.recordings?.get(suppressed?'c6':guns[id]);
+  if(!clip&&!this.shotBuffers.has(key)){const wave=synthesizeShot(id,this.ctx.sampleRate,variant),buffer=this.ctx.createBuffer(1,wave.length,this.ctx.sampleRate);buffer.getChannelData(0).set(wave);this.shotBuffers.set(key,buffer);}
+  const source=this.ctx.createBufferSource(),gain=this.ctx.createGain(),pan=this.ctx.createStereoPanner(),filter=this.ctx.createBiquadFilter();source.buffer=clip?.buffer||this.shotBuffers.get(key);
+  if(clip)source.playbackRate.value=Math.max(.78,Math.min(1.22,1+(spec.body-110)*.0016))+(variant-1)*.024;
   let blocked=false;
   if(position&&this.listener&&this.worldMap&&distance>6){
    const cell=Math.round(position.x/6)+':'+Math.round(position.z/6),cached=this.occlusion.get(cell);
@@ -175,31 +182,39 @@ export class Sound {
    }
   }
   gain.gain.value=volume*(blocked?.48:1);pan.pan.value=sp.pan;filter.type='lowpass';filter.frequency.value=blocked?1250:Math.max(1800,16000-distance*80);
-  source.connect(filter).connect(gain).connect(pan).connect(this.master);this.voices.add(source);source.onended=()=>{this.voices.delete(source);source.disconnect();filter.disconnect();gain.disconnect();pan.disconnect();};source.start();source.stop(this.ctx.currentTime+spec.duration+.01);
+  source.connect(filter).connect(gain).connect(pan).connect(this.master);this.voices.add(source);source.onended=()=>{this.voices.delete(source);source.disconnect();filter.disconnect();gain.disconnect();pan.disconnect();};if(clip){
+   const at=this.ctx.currentTime,duration=Math.min(clip.duration/source.playbackRate.value,spec.duration*1.4);
+   gain.gain.setValueAtTime(gain.gain.value,at+duration*.55);gain.gain.linearRampToValueAtTime(0,at+duration);
+   source.start(at,clip.at);source.stop(at+duration);
+  }else{source.start();source.stop(this.ctx.currentTime+spec.duration+.01);}
   if(distance<12&&!spec.energy&&!spec.rocket)this.cue('shell-casing',position,.4);
-  if(id==='doubleyolk'&&distance<30)for(const p of SOUND_CUES['pump-action'])this.layer({...p,at:(p.at||0)+.35},position,'effects',.55);
+  if(id==='doubleyolk'&&distance<30&&!playCue(this,'pump-action',position,.55,'effects',.35))for(const p of SOUND_CUES['pump-action'])this.layer({...p,at:(p.at||0)+.35},position,'effects',.55);
  }
- death(distance=0,position=null){if(distance>38)return;if(!this.fieldSamples.play('elimination',position,1/(1+distance/12)))this.cue('operator-down',position,1/(1+distance/12));}
+ death(distance=0,position=null){if(distance>38)return;if(!playCue(this,'operator-down',position,1/(1+distance/12),'effects')&&!this.fieldSamples.play('elimination',position,1/(1+distance/12)))this.cue('operator-down',position,1/(1+distance/12));}
  hit(kind='body'){
   this.score.activity();
+  playCue(this,kind==='break'?'shield-break':kind==='shield'?'shield-hit':kind==='head'?'impact-metal':'health-hit',null,.52,'effects');
   const tones={body:[950,1400],shield:[620,960],head:[1400,1850],break:[1850,550],knock:[440,880]},[from,to]=tones[kind]||tones.body;
   this.layer(note(from,kind==='break'?.12:.065,.09,'sine',to));
   if(kind==='break'){this.layer(noise(4600,.18,.042));this.layer(note(2400,.17,.025,'sine',700,.03));}
   if(kind==='head')this.layer(note(2400,.1,.025,'sine',0,.035));
   if(kind==='knock')this.layer(note(1108,.10,.06,'triangle',0,.09));
  }
- pop(distance=0,position=null){if(distance>190)return;const source=position?{...position,radius:190}:null,scale=source?1:1/(1+distance/18);this.layer(noise(160,.38,.25),source,'effects',scale);this.layer(note(70,.4,.17,'triangle',25),source,'effects',scale);this.layer(noise(1400,.6,.065,.07),source,'effects',scale);if(distance<18)this.score.activity();}
+ pop(distance=0,position=null){if(distance>190)return;const source=position?{...position,radius:190}:null,scale=source?1:1/(1+distance/18);trigger(this,'c8',source,.65*scale,'effects',0,.95,1.45);this.layer(noise(160,.38,.25),source,'effects',scale);this.layer(note(70,.4,.17,'triangle',25),source,'effects',scale);this.layer(noise(1400,.6,.065,.07),source,'effects',scale);if(distance<18)this.score.activity();}
  pickup(){this.cue('pickup-1');}eliminate(){this.cue('elimination');}
- reload(duration=1.2,id='sprinter',empty=true){this.cancelReload();this.reloadVoices=[];for(const e of reloadSequence(id,duration,empty))for(const p of SOUND_CUES[e.cue]||[]){const voice=this.layer({...p,at:e.at+(p.at||0)},null,'effects',e.scale);if(voice)this.reloadVoices.push(voice);}}
+ reload(duration=1.2,id='sprinter',empty=true){this.cancelReload();this.reloadVoices=[];for(const e of reloadSequence(id,duration,empty)){const sample=playCue(this,e.cue,null,e.scale??1,'effects',e.at);if(sample){this.reloadVoices.push(sample);continue}for(const p of SOUND_CUES[e.cue]||[]){const voice=this.layer({...p,at:e.at+(p.at||0)},null,'effects',e.scale);if(voice)this.reloadVoices.push(voice);}}}
  cancelReload(){for(const source of this.reloadVoices||[])try{source.stop();}catch{}this.reloadVoices=[];}
  loop(id,target,{freq=300,volume=.06,noise:useNoise=true,pan=0,pulse=0,category='ambience',wave='sine'}={}){
   if(!this.ctx)return;
   let loop=this.loops.get(id);
-  if(!loop&&target>0){const c=this.ctx,source=useNoise?c.createBufferSource():c.createOscillator(),filter=c.createBiquadFilter(),gain=c.createGain();
-   if(useNoise){source.buffer=this.noiseBuffer;source.loop=true;}else{source.type=wave;source.frequency.value=freq;}
-   filter.type='lowpass';filter.frequency.value=freq;gain.gain.value=0;const panner=c.createStereoPanner();source.connect(filter).connect(gain).connect(panner).connect(this.master);let modulator,modulation,amplitude;if(pulse){filter.disconnect();amplitude=c.createGain();amplitude.gain.value=.55;modulator=c.createOscillator();modulator.frequency.value=pulse;modulation=c.createGain();modulation.gain.value=.45;modulator.connect(modulation).connect(amplitude.gain);filter.connect(amplitude).connect(gain);modulator.start();}source.start();loop={source,filter,gain,useNoise,panner,modulator,modulation,amplitude};this.loops.set(id,loop);
+  const bed=target>0&&!loop?.sample?this.recordings?.get(beds[id]):null;
+  if(bed&&loop){loop.source.stop();loop.modulator?.stop();loop.gain.disconnect();this.loops.delete(id);loop=null}
+  if(!loop&&target>0){const c=this.ctx,source=bed||useNoise?c.createBufferSource():c.createOscillator(),filter=c.createBiquadFilter(),gain=c.createGain();
+   if(bed){source.buffer=bed.buffer;source.loop=true;source.loopStart=bed.at;source.loopEnd=bed.at+bed.duration}
+   else if(useNoise){source.buffer=this.noiseBuffer;source.loop=true;}else{source.type=wave;source.frequency.value=freq;}
+   filter.type='lowpass';filter.frequency.value=freq;gain.gain.value=0;const panner=c.createStereoPanner();source.connect(filter).connect(gain).connect(panner).connect(this.master);let modulator,modulation,amplitude;if(pulse&&!bed){filter.disconnect();amplitude=c.createGain();amplitude.gain.value=.55;modulator=c.createOscillator();modulator.frequency.value=pulse;modulation=c.createGain();modulation.gain.value=.45;modulator.connect(modulation).connect(amplitude.gain);filter.connect(amplitude).connect(gain);modulator.start();}source.start(0,bed?.at||0);loop={source,filter,gain,sample:!!bed,baseFreq:freq,useNoise,panner,modulator,modulation,amplitude};this.loops.set(id,loop);
   }
-  if(loop){loop.panner?.pan.setTargetAtTime(pan,this.ctx.currentTime,.1);if(loop.modulator)loop.modulator.frequency.setTargetAtTime(pulse||4,this.ctx.currentTime,.15);loop.filter.frequency.setTargetAtTime(freq,this.ctx.currentTime,.12);if(!loop.useNoise)loop.source.frequency.setTargetAtTime(freq,this.ctx.currentTime,.12);loop.gain.gain.setTargetAtTime(Math.max(0,target)*volume*(category==='effects'?this.effectsVolume:this.ambienceVolume),this.ctx.currentTime,.3);if(!target){if(!loop.silentAt)loop.silentAt=this.clock;if(this.clock-loop.silentAt>1.5){loop.source.stop();loop.source.disconnect();loop.filter.disconnect();loop.gain.disconnect();loop.panner?.disconnect();loop.modulator?.stop();loop.modulator?.disconnect();loop.modulation?.disconnect();loop.amplitude?.disconnect();this.loops.delete(id);}}else loop.silentAt=0;}
+  if(loop){loop.panner?.pan.setTargetAtTime(pan,this.ctx.currentTime,.1);if(loop.modulator)loop.modulator.frequency.setTargetAtTime(pulse||4,this.ctx.currentTime,.15);loop.filter.frequency.setTargetAtTime(loop.sample?Math.min(16000,4500+freq*5):freq,this.ctx.currentTime,.12);if(loop.sample)loop.source.playbackRate.setTargetAtTime(id==='helicopter-speaker'?1:Math.min(1.45,Math.max(.75,freq/Math.max(1,loop.baseFreq))),this.ctx.currentTime,.15);else if(!loop.useNoise)loop.source.frequency.setTargetAtTime(freq,this.ctx.currentTime,.12);loop.gain.gain.setTargetAtTime(Math.max(0,target)*volume*(loop.sample?1.7:1)*(category==='effects'?this.effectsVolume:this.ambienceVolume),this.ctx.currentTime,.3);if(!target){if(!loop.silentAt)loop.silentAt=this.clock;if(this.clock-loop.silentAt>1.5){loop.source.stop();loop.source.disconnect();loop.filter.disconnect();loop.gain.disconnect();loop.panner?.disconnect();loop.modulator?.stop();loop.modulator?.disconnect();loop.modulation?.disconnect();loop.amplitude?.disconnect();this.loops.delete(id);}}else loop.silentAt=0;}
  }
  stopWorld(){this.score.stop();this.occlusion.clear();this.bossAudio.stop();this.fieldSamples.stop();this.zombieSamples.stop();for(const loop of this.loops.values()){loop.source.stop();loop.source.disconnect();loop.filter.disconnect();loop.gain.disconnect();loop.panner?.disconnect();loop.modulator?.stop();loop.modulator?.disconnect();loop.modulation?.disconnect();loop.amplitude?.disconnect();}this.loops.clear();this.stepClocks?.clear();this.wasStorm=false;this.lastAlive=0;this.lastStormTick=null;this.nextBirdAt=this.clock+8;}
  event(e,me,state){
@@ -230,6 +245,16 @@ export class Sound {
   const royale=state.royale,ground=me.flight==='ground'||!royale;
   const map=getMap(state.options?.map);this.worldMap=this.collisionMap||map;
   this.bossAudio.update(state,me,playing,map);
+  this.stepClocks??=new Map();
+  for(const p of state.players||[]){
+   if(!p.grounded||p.health<=0||p.vehicleId||p.spectating||p.crouching||p.crouched||p.sliding||Math.hypot(p.x-me.x,p.z-me.z)>26)continue;
+   const speed=Math.hypot(p.vx||0,p.vz||0);
+   if(speed<1.5||this.clock<(this.stepClocks.get(p.id)||0))continue;
+   this.stepClocks.set(p.id,this.clock+Math.max(.24,Math.min(.51,1.9/speed)));
+   const floor=this.worldMap?.boxes&&candidates(this.worldMap,p).find(b=>Math.abs(b.x-p.x)<b.w/2&&Math.abs(b.z-p.z)<b.d/2&&Math.abs(boxTop(b,p.x,p.z)-p.y)<.16);
+   const surface=floor?.material||floor?.surface||p.surface||p.groundMaterial||(floor?'stone':'soil');
+   this.cue('step-'+(['wood','metal','stone'].includes(surface)?surface:'soil'),p,p.id===me.id?.48:1);
+  }
   if(me.sliding&&this.clock>(this.nextSlideSound||0)){this.nextSlideSound=this.clock+.25;this.cue('slide-scrape',me,.7);}
   if(ground&&me.grounded&&this.wasAirborne&&!royale)this.cue('land',me,.7);this.wasAirborne=!me.grounded;
 
@@ -250,7 +275,7 @@ export class Sound {
   if(outside!==this.wasStorm){this.cue(outside?'storm-enter':'storm-exit');this.wasStorm=outside;}
   if(me.exhausted&&!this.wasExhausted)this.cue('stamina-empty');if(!me.exhausted&&this.wasExhausted)this.cue('stamina-ready');this.wasExhausted=!!me.exhausted;
   if(royale){if(this.lastAlive>10&&royale.alive<=10)this.cue('top-ten');if(this.lastAlive>2&&royale.alive===2)this.cue('final-duel');this.lastAlive=royale.alive;}
-  if(ground&&royale&&state.phase==='playing'&&this.clock>=(this.nextBirdAt??8)){this.nextBirdAt=this.clock+11+(Math.floor(this.clock)%4);const position=birdLocation(map,me);if(position&&!this.fieldSamples.play('birds',position))this.cue('ambient-bird',position);}
+  if(ground&&royale&&state.phase==='playing'&&this.clock>=(this.nextBirdAt??8)){this.nextBirdAt=this.clock+11+(Math.floor(this.clock)%4);const position=birdLocation(map,me);if(position&&!playCue(this,'ambient-bird',position,1,'ambience')&&!this.fieldSamples.play('birds',position))this.cue('ambient-bird',position);}
   if(ground&&royale&&this.clock-(this.lastBell||0)>28&&Math.hypot(me.x,me.z)<70){this.lastBell=this.clock;this.cue('ambient-bell',{x:0,z:-6});}
   if(ground&&royale&&this.clock-(this.lastChestHum||0)>.85){this.lastChestHum=this.clock;const chest=royale.chests?.find(c=>!c.opened&&(!c.landAt||c.landAt<state.time)&&Math.hypot(c.x-me.x,c.z-me.z)<12);if(chest)this.cue('chest-hum',chest);}
   if(this.cooldowns.size>300)this.cooldowns.clear();

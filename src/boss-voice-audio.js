@@ -29,9 +29,11 @@ export class BossVoiceAudio{
   const profile=BOSS_VOICE_PROFILES[e.bossId]||BOSS_VOICE_PROFILES['warden-aster'],age=Math.max(0,(this.state.time||0)-e.time);
   if(age>1.25||age*profile.rate>=clip.duration)return;
   const c=s.ctx,source=c.createBufferSource(),filter=c.createBiquadFilter(),gain=c.createGain(),pan=c.createStereoPanner();source.buffer=buffer;source.playbackRate.value=profile.rate;filter.type='lowpass';gain.gain.value=0;
-  source.connect(filter).connect(gain).connect(pan).connect(s.master);
+  source.connect(filter);
+  const presence=c.createBiquadFilter();presence.type='peaking';presence.frequency.value=2200;if(presence.Q)presence.Q.value=.85;if(presence.gain)presence.gain.value=2;
+  filter.connect(presence).connect(gain).connect(pan).connect(s.master);
   const v={source,filter,gain,pan,player:e.player,priority:rule.priority,range:rule.range,volume:profile.volume,position:e};this.active.set(e.player,v);s.voices.add(source);this.position(v,actor);
-  source.onended=()=>{if(this.active.get(e.player)===v)this.active.delete(e.player);s.voices.delete(source);source.disconnect();filter.disconnect();gain.disconnect();pan.disconnect();};
+  source.onended=()=>{if(this.active.get(e.player)===v)this.active.delete(e.player);s.voices.delete(source);source.disconnect();presence.disconnect();filter.disconnect();gain.disconnect();pan.disconnect();};
   source.start(c.currentTime,clip.offset+age*profile.rate,clip.duration-age*profile.rate);this.debug.plays++;this.debug.last={player:e.player,cue:e.cue,clip:e.clip};
  }
  position(v,actor){

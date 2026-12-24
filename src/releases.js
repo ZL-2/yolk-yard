@@ -1,4 +1,5 @@
 export const RELEASE_NOTES = [
+ {number:'251',title:'Ravel Coast audio',changes:['New weapon reports, reloads, footsteps and impact sounds.','New lobby theme, adaptive music, storm and vehicle ambience.','Refreshed interface, campaign and Blacktide audio.']},
  {number:'249',title:'Game improvements',changes:['Game improvements.']},
  {number:'243',title:'Live player counts',changes:['Mode cards count active players across public and private matches and connected Training. Watching a match, waiting to join, and bots do not add to the count.']},
  {number:'242',title:'Winter Signal: Northstar Courier',changes:['The lobby and Spawn Island are dressed for Christmas, with lit evergreens, relief parcels and snowfall.','The six-piece Northstar Courier Bundle arrives in the Item Shop for 3,000 Marks. Each item is also sold separately.','Hollow Jack has left the Item Shop. Previously purchased pieces stay in your Locker.']},

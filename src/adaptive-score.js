@@ -16,7 +16,7 @@ const MOTIF=[0,-1,7,-1,12,7,-1,3,0,-1,10,-1,7,-1,3,-1];
 export class AdaptiveScore {
   constructor(sound){this.sound=sound;this.scene='silent';this.voices=new Set();this.combatUntil=0;this.duckUntil=0;this.step=0;this.nextAt=0;}
   activity(seconds=4){this.combatUntil=this.sound.clock+seconds;this.duckUntil=this.sound.clock+1.1;}
-  stop(){for(const voice of this.voices)try{voice.stop();}catch{}this.voices.clear();this.scene='silent';this.nextAt=0;this.step=0;}
+  stop(){this.current=null;for(const voice of this.voices)try{voice.stop();}catch{}this.voices.clear();this.scene='silent';this.nextAt=0;this.step=0;}
   update(state,me,playing){
     const s=this.sound,c=s.ctx,scene=playing?scoreScene(state,me,this.combatUntil,s.clock):'silent';
     if(!c||scene==='silent'||!s.enabled||s.musicVolume<=0||s.volume<=0){if(this.scene!=='silent')this.stop();return;}
@@ -24,6 +24,25 @@ export class AdaptiveScore {
     const entered=this.scene==='silent';this.scene=scene;
     const duck=s.clock<this.duckUntil?.22:me.use?.55:1;
     s.scoreBus?.gain.setTargetAtTime(s.musicVolume*duck,c.currentTime,duck<1?.045:.65);
+    const key={deployment:'s1',exploration:'s2',objective:'s3',combat:'s4',final:'s5'}[scene];
+    const clip=s.recordings?.get(key);
+    if(clip){
+      const now=c.currentTime;
+      if(this.current?.key!==key){
+        if(this.current){
+          const {source,gain}=this.current;
+          gain.gain.cancelScheduledValues(now);gain.gain.setTargetAtTime(0,now,.14);source.stop(now+.75);
+        }
+        const source=c.createBufferSource(),gain=c.createGain();
+        source.buffer=clip.buffer;source.loop=true;source.loopStart=clip.at;source.loopEnd=clip.at+clip.duration;
+        gain.gain.value=0;gain.gain.setTargetAtTime(.36,now,.22);
+        source.connect(gain).connect(s.scoreBus);source.start(now,clip.at);
+        this.voices.add(source);this.current={source,gain,key};
+        source.onended=()=>{this.voices.delete(source);source.disconnect();gain.disconnect()};
+      }
+      if(s.bossAudio?.active.size)s.scoreBus.gain.setTargetAtTime(s.musicVolume*duck*.28,now,.07);
+      return;
+    }
     if(entered||this.nextAt<c.currentTime-.3)this.nextAt=c.currentTime+.04;
     if(this.nextAt>c.currentTime+.09)return;
     const at=Math.max(0,this.nextAt-c.currentTime),step=this.step++%64,beat=step%16,root=ROOTS[Math.floor(step/16)],intense=scene==='combat'||scene==='final',active=intense||scene==='objective'||scene==='deployment';

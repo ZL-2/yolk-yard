@@ -1,4 +1,4 @@
-export const LOBBY_TRACK={title:'The Complex',artist:'Kevin MacLeod',file:'audio/patrol-theme.mp3',source:'https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1300025',license:'https://creativecommons.org/licenses/by/4.0/'};
+export const LOBBY_TRACK={title:'Signal over Ravel Coast',artist:'Ravelfront',file:'audio/coast/lobby.mp3'};
 // Stream the local compressed asset rather than decoding minutes of PCM into RAM.
 export class LobbyMusic{
  constructor(factory=null){this.factory=factory;this.audio=null;this.unlocked=false;this.inLobby=false;this.hidden=false;this.level=0;this.volume=.135;this.pending=false;}

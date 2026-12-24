@@ -1,0 +1,86 @@
+name: Publish Ravelfront audio
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-audio.yml, 'public/audio/coast/**']
+permissions:
+  contents: read
+  actions: read
+  pages: write
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages-publish
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify isolated client audio changes
+        run: |
+          base=0b89292ba8bd71aaef205b514378b46a517e2e63
+          test "$(curl -fsSL --retry 3 https://zl-2.github.io/yolk-yard/version.json | jq -r .build)" = "$base"
+          git diff --name-only "$base" HEAD > /tmp/changed
+          if grep -Ev '^(src/(audio|boss-voice-audio|campaign-audio|adaptive-score|credits|lobby-music|coast-recordings|releases)\.js|public/audio/coast/[a-z]+\.mp3|public/season/blackout/recording-[123]\.mp3|AUDIO-CUES\.md|\.github/workflows/publish-audio\.yml)$' /tmp/changed; then exit 1; fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node --test tests/audio.test.js tests/boss-awareness-audio.test.js tests/lobby-music.test.js
+      - run: npm run build
+      - name: Decode and play the audio banks in Chromium
+        run: |
+          npx playwright install chromium
+          npm run dev -- --port 5173 &
+          sleep 4
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';
+          const browser=await chromium.launch({args:['--autoplay-policy=no-user-gesture-required']});
+          const page=await browser.newPage();
+          await page.goto('http://localhost:5173/version.json');
+          console.log(await page.evaluate(async()=>{
+           const {Sound,SOUND_CUES}=await import('/src/audio.js'),{guns,spans,sampleFor,playCue,beds}=await import('/src/coast-recordings.js');
+           const s=new Sound();s.unlock();
+           await Promise.all(Object.keys(spans).map(async name=>{
+            const b=await s.recordings.load(name);
+            if(!b||spans[name].some(([at,d])=>at+d>b.duration+.03))throw Error('Invalid audio bank '+name);
+           }));
+           for(const id of Object.keys(SOUND_CUES))if(!s.recordings.get(sampleFor(id)))throw Error('Missing '+id);
+           for(const id of Object.keys(guns))s.shot(id);
+           s.reload();s.cancelReload();s.cue('ui-select');s.cue('step-metal');s.pop();
+           for(const id of Object.keys(beds)){s.loop(id,1);if(!s.loops.get(id)?.sample)throw Error('Missing loop '+id)}
+           s.score.update({phase:'playing'},{health:100},true);
+           if(!s.score.current)throw Error('Music missing');
+           s.stopWorld();s.setVolumes({volume:0});
+           if(playCue(s,'step-metal',null,1,'effects'))throw Error('Mute failed');
+           await s.ctx.close();
+           return [Object.keys(SOUND_CUES).length+' mapped cues',Object.keys(guns).length+' guns',Object.keys(beds).length+' loops'];
+          }));
+          await browser.close();
+          JS
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+          name: pages-${{ github.run_attempt }}
+      - name: Wait for the Pages artifact to be indexed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: pages-${{ github.run_attempt }}
+        run: |
+          for attempt in {1..20}; do
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT_NAME" --jq '.total_count') || count=0
+            if [ "$count" = 1 ]; then sleep 25; exit 0; fi
+            sleep 3
+          done
+          exit 1
+      - uses: actions/deploy-pages@v4
+        id: deployment
+        with:
+          artifact_name: pages-${{ github.run_attempt }}
