@@ -1,3 +1,4 @@
+import {duel,ascent} from './presenter-scenes.js';
 import {careerSummary} from './career.js';
 import {EggShop} from './egg-shop.js';
 import {modeMarkup,EXPERIENCES,socialMarkup} from './lobby-ui.js';
@@ -11,9 +12,9 @@ import {canStand} from './physics.js';
 
 const story=[
  ['THE EXPERIMENT','Could AI do it alone?','Is AI advanced enough to code an entire, high quality and immersive video game by itself?','ZACH LASKIN   /   I-SEARCH'],
- ['THE SEARCH','From a prompt to a world','I wanted a game my friends could play together. I set three goals and studied how others used AI.','25 simultaneous players   /   6 modes   /   A polished multiplayer game'],
- ['WORLD DESIGN','Where should we land?','Pick a destination. Follow the camera from above the coast down to my character.',''],
- ['FIELD TEST','Build a route','Place a ramp, climb it and switch to a weapon. Try the sequence or take control.',''],
+ ['THE SEARCH','From a prompt to a world','I wanted a game my friends could play together. I studied how other developers used AI to build games.','25 simultaneous players   /   6 modes   /   A polished multiplayer game'],
+ ['WORLD DESIGN','Where should we land?','Pick a destination. Drag to orbit • Scroll to zoom • Take control to explore on foot.',''],
+ ['FIELD TEST','Build a route','Watch the edits, or take over with WASD and build your own route.',''],
  ['MULTIPLAYER','One move. Two screens.','The second runner repeats my inputs with a simulated delay. Watch what happens when I turn.',''],
  ['PLAYER FEEDBACK','What makes you come back?','My classmates wanted fresh content. A laggy Frontier Cup showed me why smooth gameplay mattered too.',''],
  ['THE VERDICT','AI needed a teammate.','AI wrote code. I designed the experience, tested it on school Wi-Fi and brought the results back for another try.','What would it take for AI to test an entire lobby on its own?']
@@ -97,6 +98,13 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards,sta
  #rfshow .preview{position:absolute;right:3%;top:16%;width:52%;height:67%;overflow:auto;border-radius:16px;background:#071829f5;border:1px solid #7fb7ce70;box-shadow:0 18px 70px #00132b9c;overscroll-behavior:contain}
  #rfshow .preview[hidden]{display:none}
  #rfshow .preview{scrollbar-color:#ffcf68 #112944}
+ #rfshow .network{display:flex;align-items:center;gap:1em;width:100%;padding:1em;background:#031729dc;border:1px solid #7bdfff55;border-radius:14px}
+ #rfshow .network>div{flex:1;text-align:center;font:750 .75em monospace;letter-spacing:.1em}
+ #rfshow .wire{height:2px;background:currentColor;position:relative;margin:12px 0}
+ #rfshow .wire i{position:absolute;top:-4px;width:10px;height:10px;border-radius:50%;background:currentColor;box-shadow:0 0 14px}
+ #rfshow.arena main{width:32%}
+ #rfshow.arena h1{font-size:3vw}
+ #rfshow.arena p{font-size:.9em}
  </style><div class="shade"></div><header>RAVELFRONT<nav></nav><button id="full">Full screen</button><button id="exit">Exit</button></header>
  <main><small></small><h1></h1><p></p><article></article><output></output></main><section></section><div hidden class="preview"></div>
  <footer><button id="back">← Back</button><button id="pause">Pause</button><button id="reset">Replay</button><button id="clean">Hide UI · H</button><button class="hot" id="next" style="margin-left:auto">Next →</button></footer>
@@ -104,7 +112,7 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards,sta
  const $=s=>panel.querySelector(s),canvas=view.renderer.domElement,anchor=document.createComment('game canvas');
  const saved={settings:view.settings,ownerCamera:view.ownerCamera,buildMap:view.buildMap,cinematic:view.cinematic};
  const wasFull=!!document.fullscreenElement,held=new Set(),events=new AbortController();
- let cursor=0,index=0,site=0,t=0,last=0,raf,paused=false,closed=false,seq=0,angle=0,pitch=-.12,drag=null,script='',start=0,slot=1,piece='ramp',pending=false,jump=false,delay=.35,history=[],orbit=true,ready=false,clean=false,zoom=1,acc=0;
+ let cursor=0,index=0,site=0,t=0,last=0,raf,paused=false,closed=false,seq=0,angle=0,pitch=-.12,drag=null,script='',start=0,slot=1,piece='stairs',pending=false,jump=false,delay=.35,history=[],orbit=true,ready=false,clean=false,zoom=1,acc=0;
  function status(s){if($('output').textContent!==s)$('output').textContent=s}
  function button(label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=fn;$('article').append(b)}
  function run(name){script=name;start=t;paused=false;$('#pause').textContent='Pause'}
@@ -113,15 +121,20 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards,sta
   sim.inputs.clear();sim.playerAction(player.id,'emote-cancel');
   if(sim.builds.length){sim.builds=[];sim.buildVersion++;rebuildMap(sim)}
   Object.assign(player,places[site],{yaw:0,pitch,vy:0,vx:0,vz:0,grounded:true,flight:'ground',building:false,slot,health:100,emote:null,use:null,nextBuild:0,buildBufferedUntil:0});
+  player.materials={wood:999,brick:999,metal:999};
   view.buildMap=sim.map;view.cameraBoom=null;
  }
  function deploy(i){
   site=i;resetActor();orbit=true;run('fly');
   status(sites[i].name+'   /   '+sceneStats());
+  if(index===2){
+   flight=view.ownerCamera?{...view.ownerCamera}:null;
+   tour={yaw:.6,elevation:.53,distance:flight?48:110,targetyaw:.6,targetelevation:.53,targetdistance:48};
+  }
  }
- function place(type){orbit=false;script='';piece=type;pending=true;status('Placing '+type+'…')}
+ function place(type){if(script==='route')resetActor();tour=null;orbit=false;script='';piece=type;pending=true;status('Placing '+type+'…')}
  function switchItem(){slot=(slot+1)%3;status(['Pickaxe','Sprinter','Scatter'][slot])}
- function demo(){resetActor();orbit=false;run('route');status('01   /   Place a ramp')}
+ function demo(){resetActor();orbit=false;run('route');status('Ramp rush  /  Double edit  /  Window  /  Arch')}
  function race(d){resetActor();delay=d;orbit=true;run('race');status('Simulated delay   /   '+Math.round(d*1000)+' ms')}
  function celebrate(id){sim.playerAction(player.id,'emote-cancel');sim.playerAction(player.id,'emote-'+id);run('pose');orbit=true}
  const panelBox=$('.preview'),shadow=panelBox.attachShadow({mode:'open'});
@@ -144,20 +157,74 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards,sta
  .content :is(.shop-body,.shop-grid,.shop-catalog,.shop-content,.frontier-board-ranks){max-height:none!important;height:auto!important;overflow:visible!important}
  `;shadow.append(overrides);
  const content=document.createElement('div');content.className='content';content.inert=true;shadow.append(content);
+ let fight=null,tour=null,flight=null;
+ const links=['https://www.captechu.edu/blog/ai-in-video-game-development','https://theceoviews.com/how-artificial-intelligence-is-changing-computer-games-from-smart-npcs-to-procedural-world-generation/','https://www.xda-developers.com/i-vibe-coded-a-fully-functional-game-with-claude-code-and-it-doesnt-look-vibe-coded-at-all/'];
+ function source(label,i){
+  panelBox.hidden=false;content.inert=false;content.style.pointerEvents='auto';
+  const frame=document.createElement('iframe'),link=document.createElement('a');
+  link.href=links[i];link.target='_blank';link.rel='noopener noreferrer';link.textContent=label+'  ↗ Open original';
+  link.style.cssText='display:block;color:#ffce62;padding:0 0 12px;font-weight:750';
+  frame.title=label;frame.sandbox='allow-scripts allow-same-origin allow-popups';frame.src=links[i];
+  frame.style.cssText='width:100%;height:57vh;border:0;background:white;border-radius:10px';
+  content.replaceChildren(link,frame);
+  status(['How can AI help developers create a world?','What makes a computer-controlled character feel alive?','Could I take a single-player coding experiment online?'][i]);
+ }
+ function network(){
+  const screen='<svg width="64" height="52" viewBox="0 0 64 52" fill="none" stroke="currentColor" stroke-width="3"><rect x="3" y="3" width="58" height="36" rx="5"/><path d="M32 39v9M18 49h28M20 15l7 6-7 6m11 0h12"/></svg>';
+  $('article').innerHTML='<div class="network">'+screen+'<div><b></b><div class="wire"><i></i><i></i></div></div>'+screen+'</div>';
+ }
+ function transmit(u){
+  const school=index===13,phase=u%(school?13:6);
+  const fail=school&&phase>=3&&phase<6,ok=phase>=(school?9:3);
+  const net=$('.network');net.style.color=fail?'#ff977b':ok?'#83f6cc':'#ffce62';
+  net.querySelector('b').textContent=ok?'MATCH CONNECTED':fail?'REQUEST TIMED OUT':phase>=6?'RETRYING':'CONNECTING';
+  net.querySelectorAll('i').forEach((dot,i)=>dot.style.left=100*(fail?.46:i?1-phase%1:phase%1)+'%');
+  if(school){
+   const stage=Math.floor(phase/3);
+   $('section').textContent=['01   /   School Wi-Fi','02   /   Connection lost','03   /   Test the revised code','04   /   Same match','04   /   Same match'][stage];
+   status(['Two laptops send a request to join.','I took the failed test back to AI.','After a code change, I tried the same test again.','Both players can join. How quickly can they see each other move?'][Math.min(stage,3)]);
+  }
+ }
+ function choose(mode){
+  fight?.dispose();fight=duel(view,mode.mode,mode.mode==='training'?places[2]:places[0]);
+  panel.classList.add('arena');panelBox.hidden=true;
+  $('h1').textContent=mode.name;$('p').textContent=mode.description;
+  status(mode.detail+'  •  Simulation');
+  $('article').replaceChildren();button('Change mode',()=>chapter(cursor));
+  for(const m of EXPERIENCES)if(m!==mode)button(m.name,()=>choose(m));
+  run('duel');
+ }
+ function orbitFrame(dt,p){
+  const a=tour,k=1-Math.exp(-dt*8);
+  for(const key of ['yaw','elevation','distance'])a[key]+=(a['target'+key]-a[key])*k;
+  const r=a.distance*Math.cos(a.elevation),s=sites[site],h=groundAt(map,s.x,s.z)+3;
+  const end={x:s.x+r*Math.sin(a.yaw),y:h+a.distance*Math.sin(a.elevation),z:s.z+r*Math.cos(a.yaw),yaw:a.yaw,pitch:-a.elevation};
+  const f=Math.min(1,(t-start)/2.4),v=f*f*(3-2*f);
+  if(flight&&f<1){
+   for(const key of Object.keys(end)){
+    const d=end[key]-flight[key];
+    end[key]=flight[key]+v*(key==='yaw'?Math.atan2(Math.sin(d),Math.cos(d)):d);
+   }
+   end.y+=Math.sin(v*Math.PI)*22;
+  }
+  view.ownerCamera=end;
+ }
+
  function feature(){
   panelBox.hidden=(index<8||index>12)&&index!==16;
+  content.inert=index!==8;content.style.pointerEvents=index===8?'auto':'none';
   content.replaceChildren();panelBox.scrollTop=0;
   if(panelBox.hidden)return;
   const model=menuModel();
   if(index===8){
    content.innerHTML=modeMarkup(model.party?.selection,false,1);
    content.querySelector('p')?.remove();
-   EXPERIENCES.forEach((mode,i)=>button(mode.name,()=>{
-    status(mode.description+' • '+mode.detail);
+   EXPERIENCES.forEach((mode,i)=>{
+
     const card=content.querySelectorAll('.yard-mode-card')[i];
-    if(card){for(const m of content.querySelectorAll('.yard-mode-card'))m.style.outline='';card.style.outline='3px solid #ffcf68';card.scrollIntoView({block:'nearest'})}
-   }));
-   status('Zombies is paused. Training is the offline practice mode.');
+    card.disabled=false;card.style.pointerEvents='auto';card.onclick=()=>choose(mode);
+   });
+   status('Select a card to watch a simulated match. Zombies is preview only.');
   }
   if(index===9||index===10){
    const shop=new EggShop({view,wallet:eggWallet,getProfile:()=>profile,setProfile:()=>{},rankRewards});
@@ -195,6 +262,7 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards,sta
  }
  function chapter(n){
   if(n>=order.length)return exit();
+  fight?.dispose();fight=tour=flight=null;panel.classList.remove('arena');
   cursor=Math.max(0,n);index=order[cursor];t=0;site=index===5?2:index>=8&&index<=12||index===16?0:index===3||index===4||index===0?0:cursor%3;resetActor();orbit=true;run('portrait');
   const [a,b,c,d]=story[index];
   panel.classList.toggle('field',index>=2&&index<=4);
@@ -204,12 +272,13 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards,sta
   $('#next').textContent=index===6?'Finish ✓':'Next →';
   $('main').animate([{opacity:0,translate:'0 14px'},{opacity:1,translate:'0 0'}],{duration:420});
   feature();
-  if(index===7||index===13||index===14||index===15){deploy(site);status(d)}
+  if(index===7||index===13){network();fight=duel(view,'royale',places[site]);run('duel');transmit(0)}
+  if(index===14||index===15){deploy(site);status(d)}
   if(index===0)celebrate('salute');
-  if(index===1)['Capitol Technology University','The CEO Views','XDA'].forEach((label,i)=>button(label,()=>{deploy(i);status(['AI in game development • How does a developer use AI?','NPCs and procedural worlds • What can a game generate?','A Claude Code experiment • Could I do this with multiplayer?'][i])}));
-  if(index===2){status(sceneStats());sites.forEach((s,i)=>button(s.name,()=>deploy(i)));button('Take control',()=>{orbit=false;script='';status('WASD to move • Drag to look • Space to jump')});deploy(0)}
-  if(index===3){button('Run sequence',demo);button('Ramp · B',()=>place('ramp'));button('Wall · V',()=>place('wall'));button('Swap · I',switchItem);button('Jump',()=>jump=true);demo()}
-  if(index===4){[0,200,500].forEach(ms=>button(ms+' ms',()=>race(ms/1000)));race(.2)}
+  if(index===1)['Capitol Technology University','The CEO Views','XDA'].forEach((label,i)=>button(label,()=>source(label,i)));
+  if(index===2){status(sceneStats());sites.forEach((s,i)=>button(s.name,()=>deploy(i)));button('Zoom in',()=>tour&&(tour.targetdistance=Math.max(6,tour.targetdistance*.65)));button('Zoom out',()=>tour&&(tour.targetdistance=Math.min(160,tour.targetdistance*1.5)));button('Take control',()=>{tour=null;orbit=false;script='';status('WASD to move • Drag to look • Space to jump')});deploy(0)}
+  if(index===3){button('Run sequence',demo);button('Ramp · B',()=>place('stairs'));button('Wall · V',()=>place('wall'));button('Floor · F',()=>place('floor'));button('Roof · C',()=>place('roof'));button('Swap · I',switchItem);button('Jump',()=>jump=true);demo()}
+  if(index===4){[0,200,500].forEach(ms=>button(ms+' ms',()=>race(ms/1000)));race(0)}
   if(index===5){button('Coast Shuffle',()=>celebrate('shuffle'));button('Rally Cheer',()=>celebrate('cheer'));button('Field Salute',()=>celebrate('salute'));celebrate('shuffle');status('Class vote   /   New content or smoother matches?')}
   if(index===6)celebrate('cheer');
  }
@@ -228,19 +297,20 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards,sta
   if(k==='p')return pause();
   if(k==='r')return chapter(cursor);
   if(index!==2&&index!==3)return;
-  if(['a','s','d','w',' '].includes(k)){orbit=false;script='';held.add(k);if(k===' ')jump=true}
-  if(k==='b'||k==='v')place(k==='b'?'ramp':'wall');
+  if(['a','s','d','w',' '].includes(k)){tour=null;orbit=false;script='';held.add(k);if(k===' ')jump=true}
+  if(k==='b'||k==='v')place(k==='b'?'stairs':'wall');
+  if(k==='f'||k==='c')place(k==='f'?'floor':'roof');
   if(k==='i')switchItem();
  }
  function step(){
   const dt=1/60;t+=dt;
   const u=t-start,route=script==='route',raceMode=script==='race';
   let forward=+held.has('w')-held.has('s'),strafe=+held.has('d')-held.has('a');
-  if(route){
-   if(u>.65&&u<.68&&!sim.builds.length){piece='ramp';pending=true}
-   if(u>1.25&&u<2.7){forward=1;if(u<1.28)status('02   /   Move forward')}
-   if(u>2.75){slot=2;script='';status('03   /   Scatter equipped • WASD to move • Drag to look • Space to jump')}
-  }
+  if(route){if(u>11.8)demo();return}
+
+
+
+
   if(raceMode)strafe=Math.cos(u*2.2);
   if((index!==2&&Math.hypot(player.x-places[site].x,player.z-places[site].z)>19)||player.y<-.5){resetActor();status('Back at the checkpoint')}
   const before=sim.builds.length;
@@ -284,7 +354,7 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards,sta
     echo.y=groundAt(map,echo.x,echo.z);state.players.push(echo);
     $('section').textContent='Near • You     /     Far • Remote';
    }
-   if(index===3){const line=sim.builds.length+' built   /   '+['Pickaxe','Sprinter','Scatter'][slot];if($('section').textContent!==line)$('section').textContent=line}
+   if(index===3&&script!=='route'){const line=sim.builds.length+' built   /   '+['Pickaxe','Sprinter','Scatter'][slot];if($('section').textContent!==line)$('section').textContent=line}
    view.ownerCamera=null;
    if(orbit){
     const fly=script==='fly',raceMode=index===4;
@@ -295,13 +365,27 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards,sta
     const height=raceMode?5:1.55+f*49;
     view.ownerCamera={x:x+Math.sin(yaw)*radius,y:p.y+height,z:z+Math.cos(yaw)*radius,yaw:yaw+(panel.classList.contains('field')||clean?0:.27),pitch:-Math.atan2(height-1.12,radius)+pitch+.12};
    }
+   if(tour)orbitFrame(dt,p);
+   if(fight){
+    if(index===7||index===13)transmit(u);
+    const trial=index===13&&u%13<9;
+    fight.draw(state,p,trial?Math.min(2.95,u%13):u,clean);
+    if(trial){
+     const remote=state.players.find(a=>a.id==='challenger');
+     if(u%13>=3)state.players.splice(state.players.indexOf(remote),1);
+    }
+   }
+   if(script==='route'){
+    const count=ascent(state,p,places[site],u,view);
+    $('section').textContent=count+' built   /   '+(u>=9.28?'High ground':p.editing?'Edit confirmed':'Ramp rush');
+   }
    view.update(state,p,p,paused?0:dt,true,false,profile);
    if(!ready&&!view.mapBuild&&!view.mapCompile){ready=true;$('aside').style.opacity='0'}
    raf=requestAnimationFrame(frame);
   }catch(error){console.error(error);exit();throw error}
  }
  function exit(){
-  if(closed)return;closed=true;events.abort();cancelAnimationFrame(raf);
+  if(closed)return;closed=true;events.abort();cancelAnimationFrame(raf);fight?.dispose();
   anchor.replaceWith(canvas);Object.assign(view,saved);view.cameraBoom=null;view.resize();
   if(!wasFull&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});
   panel.close();panel.remove();onExit();
@@ -315,8 +399,8 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards,sta
  listen(window,'keydown',key);listen(window,'keyup',key);listen(window,'blur',()=>held.clear());
  listen(canvas,'pointerdown',e=>{e.stopImmediatePropagation();drag=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)});
  listen(canvas,'lostpointercapture',()=>drag=null);
- listen(canvas,'pointermove',e=>{if(drag){angle+=(drag[0]-e.clientX)*.006;pitch=Math.max(-.75,Math.min(.5,pitch+(drag[1]-e.clientY)*.004));drag=[e.clientX,e.clientY]}});
- listen(canvas,'wheel',e=>zoom=Math.max(.7,Math.min(2,zoom+e.deltaY*.001)));
+ listen(canvas,'pointermove',e=>{if(drag&&tour){tour.targetyaw+=(drag[0]-e.clientX)*.007;tour.targetelevation=Math.max(.1,Math.min(1.48,tour.targetelevation+(e.clientY-drag[1])*.006));drag=[e.clientX,e.clientY]}else if(drag){angle+=(drag[0]-e.clientX)*.006;pitch=Math.max(-.75,Math.min(.5,pitch+(drag[1]-e.clientY)*.004));drag=[e.clientX,e.clientY]}});
+ listen(canvas,'wheel',e=>{e.preventDefault();if(tour)tour.targetdistance=Math.max(6,Math.min(160,tour.targetdistance*Math.exp(e.deltaY*.0016)));else zoom=Math.max(.7,Math.min(2,zoom+e.deltaY*.001))});
  listen(canvas,'dblclick',toggle);
  canvas.before(anchor);panel.prepend(canvas);document.body.append(panel);panel.showModal();
  view.settings={...saved.settings,perspective:'third',fpsLimit:60};

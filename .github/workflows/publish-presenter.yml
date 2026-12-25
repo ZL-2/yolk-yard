@@ -23,12 +23,11 @@ jobs:
           fetch-depth: 0
       - name: Verify isolated presenter patch against live Pages code
         run: |
-          base=144543de2b5a3154e0d47c5d598be57520457431
+          base=979a44d4fdde85d04ae62b8f6ce3ace0e8174101
           test "$(curl -fsSL --retry 3 https://zl-2.github.io/yolk-yard/version.json | jq -r .build)" = "$base"
-          git restore --source=898a6d76fd5a06a36d76080ca2b72e481ebcc085 --worktree server
           git diff --exit-code "$base" HEAD -- server
           git diff --name-only "$base" HEAD > /tmp/files
-          if grep -Ev '^(src/(main|presenter)\.js|vite\.config\.js|\.github/workflows/publish-presenter\.yml)$' /tmp/files; then exit 1; fi
+          if grep -Ev '^(src/(main|presenter|presenter-scenes)\.js|vite\.config\.js|\.github/workflows/publish-presenter\.yml)$' /tmp/files; then exit 1; fi
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -64,9 +63,21 @@ jobs:
           await page.evaluate(()=>{window.showStart=performance.now();document.querySelector('#settings-panel-video .primary').click()});
           await page.waitForFunction(()=>document.querySelector('#rfshow aside')?.style.opacity==='0');
           console.log("DETAILS",await page.evaluate(()=>[performance.now()-window.showStart,window.testView.world.userData.details.diagnostics(),window.testView.world.children.length]));
+          const go=i=>page.evaluate(i=>document.querySelectorAll('#rfshow nav button')[i].click(),i);
+          await go(2);
+          await page.evaluate(()=>document.querySelector('#rfshow article button').click());
+          assert.equal(await page.locator('#rfshow iframe').count(),1);
+          await go(4);
+          for(const mode of ['box-fights','zone-wars','ffa','zombies','training','royale']){
+            await page.evaluate(mode=>document.querySelector('#rfshow .preview').shadowRoot.querySelector('[data-experience="'+mode+'"]').click(),mode);
+            await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
+            console.log('MAP',mode,await page.evaluate(()=>window.testView.mapId));
+            await go(4);
+          }
+          await go(0);
           for(let i=0;i<17;i++){
             if([3,4,8,9,10,11,12].includes(i)){
-              assert.ok(await page.evaluate(()=>window.testView.world.userData.details.loaded>0));
+              await page.waitForFunction(()=>window.testView.world.userData.details?.loaded>0);
               if(i===3)assert.match(await page.locator('#rfshow output').innerText(),/[1-9]\d* chests/);
               if(i>=4)assert.ok(await page.evaluate(()=>document.querySelector('#rfshow .preview').shadowRoot.querySelector('.content').children.length>0));
               await page.waitForTimeout(400);
@@ -74,6 +85,7 @@ jobs:
               for(const chunk of photo.toString('base64').match(/.{1,4000}/g))console.log('FRAME'+i+' '+chunk);
             }
             console.log(await page.locator('#rfshow > main > h1').innerText());
+            if(i===7)assert.match(await page.locator('#rfshow output').innerText(),/ 0 ms/);
             if(i===5)await page.waitForFunction(()=>/^[1-9]/.test(document.querySelector('#rfshow section')?.textContent||''));
             await page.waitForTimeout(500);
             await page.keyboard.press('ArrowRight');
