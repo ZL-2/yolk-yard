@@ -12,17 +12,17 @@ export function duel(view,mode,home){
  const id=matchOptions({mode:mode==='training'?'royale':mode,session:'offline'}).map;
  const map=getMap(id);
  let spot=home;
- if(id!=='sunnybreak'){
+ if(id!=='sunnybreak'||mode==='royale'||mode==='training'){
   let best=-Infinity;
-  search:for(let r=0;r<Math.min(90,map.size);r+=3)for(let j=0;j<16;j++){
-   const x=Math.round(r*Math.cos(j*Math.PI/8)),z=Math.round(r*Math.sin(j*Math.PI/8)),y=groundAt(map,x,z);
+  search:for(let r=0;r<Math.min(48,map.size);r+=3)for(let j=0;j<16;j++){
+   const x=(id==='sunnybreak'?home.x:0)+Math.round(r*Math.cos(j*Math.PI/8)),z=(id==='sunnybreak'?home.z:0)+Math.round(r*Math.sin(j*Math.PI/8)),y=groundAt(map,x,z);
    let score=0;
-   for(const dx of [-5,-3,0,3,5])for(const dz of [-2,0,2,4]){
+   for(const dx of [-5,-3,0,3,5])for(const dz of [-2,0,2,4,6,8,10]){
     const h=groundAt(map,x+dx,z+dz);
     if(Math.abs(h-y)<.5&&canStand(map,{x:x+dx,y:h,z:z+dz}))score++;
    }
    if(score>best){best=score;spot={x,y,z}}
-   if(score===20)break search;
+   if(score===35)break search;
   }
  }
  const {x,y,z}=spot;
@@ -60,8 +60,8 @@ export function duel(view,mode,home){
     view.event({type:'shot',player:a.id,weapon:a.weapon,origin,shots:[{end}]},null,state);
    }
   }
-  const yaw=.23*Math.sin(t*.58),distance=mode==='boxfight'?7:9;
-  view.ownerCamera={x:x+distance*Math.sin(yaw),y:y+3.5+.5*Math.cos(t*.7),z:z+1+distance*Math.cos(yaw),yaw:yaw+(center?0:.36),pitch:-.26};
+  const yaw=.12*Math.sin(t*.58),distance=mode==='boxfight'?7.8:8.7;
+  view.ownerCamera={x:x+distance*Math.sin(yaw),y:y+3.5+.5*Math.cos(t*.7),z:z+1+distance*Math.cos(yaw),yaw:yaw+(center?0:.31),pitch:-.26};
  }};
 }
 
@@ -72,20 +72,20 @@ export function ascent(state,p,base,time,view){
  for(let i=0;i<=n;i++){
   const h=y+4*i,d=z-4*i-2,phase=u-i;
   const add=(at,type,dx,dy,dz,rot=0,mask=0)=>{
-   if(phase>=at && !(phase>1 && (dy===4 || type==='wall')))builds.push(block('run'+i+type+dx+dy,type,x+dx,h+dy,d+dz,rot,mask,i%2?'brick':'wood'));
+   if(phase>=at && !(phase>1 && type==='wall' && dx===0))builds.push(block('run'+i+type+dx+dy,type,x+dx,h+dy,d+dz,rot,mask,i%2?'brick':'wood'));
   };
   add(-1,'floor',0,0,0);
   add(0,'stairs',0,0,0);
   add(.09,'wall',-2,0,0,1,phase>.46?16:0);
-  add(.2,'wall',2,0,0,1,phase>.56?40:0);
-  add(.29,'floor',0,4,0,0,phase>.42?3:0);
-  add(.34,'roof',0,4,0,0,phase>.51?3:0);
+  add(.2,'wall',-2,4,0,1,phase>.56?40:0);
+  add(.29,'floor',-4,4,0,0,phase>.42?3:0);
+  add(.34,'roof',-4,4,0,0,phase>.51?3:0);
   add(.38,'wall',0,4,-2,0,phase>.79?23:phase>.62?16:0);
  }
  state.royale.builds=builds;state.royale.buildVersion=Math.floor(time*60);
  const lane=.62*Math.sin(u*Math.PI),hop=Math.sin(f*Math.PI);
  Object.assign(p,{x:x+lane,y:y+4*u+.22+.37*hop,z:z-4*u,yaw:-.34*Math.cos(u*Math.PI),pitch:.19*Math.sin(f*6.28),moving:u<8,vz:u<8?-3.45:0,vx:1.68*Math.cos(u*Math.PI),vy:3.45,grounded:f<.65,building:u<8,editing:f>.4&&f<.82,buildType:'stairs'});
  const end=ease((time-9.28)/2);
- view.ownerCamera={x:x+.45*lane+Math.sin(end*2)*5,y:p.y+2.3+end*3,z:p.z+3.85+end*2,yaw:end*.58,pitch:-.11-end*.42};
+ view.ownerCamera={x:x+5.1+.35*lane+end*3,y:p.y+2.9+end*3,z:p.z+3.45+end*2,yaw:.98+.13*Math.sin(time*1.7),pitch:-.43-end*.14};
  return 7*n+builds.filter(b=>b.id.startsWith("run"+n)).length;
 }

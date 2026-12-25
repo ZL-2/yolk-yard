@@ -102,6 +102,8 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards,sta
  #rfshow .network>div{flex:1;text-align:center;font:750 .75em monospace;letter-spacing:.1em}
  #rfshow .wire{height:2px;background:currentColor;position:relative;margin:12px 0}
  #rfshow .wire i{position:absolute;top:-4px;width:10px;height:10px;border-radius:50%;background:currentColor;box-shadow:0 0 14px}
+ #rfshow.field main{bottom:11%;padding:.55em .8em}
+ #rfshow.field main p{display:none}
  #rfshow.arena main{width:32%}
  #rfshow.arena h1{font-size:3vw}
  #rfshow.arena p{font-size:.9em}
@@ -279,12 +281,12 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards,sta
   [...$('nav').children].forEach((b,i)=>b.classList.toggle('hot',i<=cursor));
   $('#next').textContent=index===6?'Finish ✓':'Next →';
   $('main').animate([{opacity:0,translate:'0 14px'},{opacity:1,translate:'0 0'}],{duration:420});
-  feature();
-  if(index===7||index===13){network();fight=duel(view,'royale',places[site]);run('duel');transmit(0)}
+  $('p').style.display='';feature();
+  if(index===7||index===13){network();fight=duel(view,'royale',places[index===7?0:site]);run('duel');transmit(0)}
   if(index===14||index===15){deploy(site);status(d)}
   if(index===0)celebrate('salute');
   if(index===1)['Capitol Technology University','The CEO Views','XDA'].forEach((label,i)=>button(label,()=>source(label,i)));
-  if(index===2){status(sceneStats());sites.forEach((s,i)=>button(s.name,()=>deploy(i)));button('Zoom in',()=>tour&&(tour.targetdistance=Math.max(6,tour.targetdistance*.65)));button('Zoom out',()=>tour&&(tour.targetdistance=Math.min(160,tour.targetdistance*1.5)));button('Take control',()=>{tour=null;orbit=false;script='';status('WASD to move • Drag to look • Space to jump')});deploy(0)}
+  if(index===2){$("p").style.display="block";status(sceneStats());sites.forEach((s,i)=>button(s.name,()=>deploy(i)));button('Zoom in',()=>tour&&(tour.targetdistance=Math.max(6,tour.targetdistance*.65)));button('Zoom out',()=>tour&&(tour.targetdistance=Math.min(160,tour.targetdistance*1.5)));button('Take control',()=>{tour=null;orbit=false;script='';status('WASD to move • Drag to look • Space to jump')});deploy(0)}
   if(index===3){button('Run sequence',demo);button('Ramp · B',()=>place('stairs'));button('Wall · V',()=>place('wall'));button('Floor · F',()=>place('floor'));button('Roof · C',()=>place('roof'));button('Swap · I',switchItem);button('Jump',()=>jump=true);demo()}
   if(index===4){[0,200,500].forEach(ms=>button(ms+' ms',()=>race(ms/1000)));race(0)}
   if(index===5){button('Coast Shuffle',()=>celebrate('shuffle'));button('Rally Cheer',()=>celebrate('cheer'));button('Field Salute',()=>celebrate('salute'));celebrate('shuffle');status('Class vote   /   New content or smoother matches?')}
