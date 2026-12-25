@@ -164,9 +164,17 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards,sta
   const frame=document.createElement('iframe'),link=document.createElement('a');
   link.href=links[i];link.target='_blank';link.rel='noopener noreferrer';link.textContent=label+'  ↗ Open original';
   link.style.cssText='display:block;color:#ffce62;padding:0 0 12px;font-weight:750';
-  frame.title=label;frame.sandbox='allow-scripts allow-same-origin allow-popups';frame.src=links[i];
+  frame.title=label;frame.sandbox='allow-scripts allow-same-origin allow-popups';if(i===1)frame.src=links[i];
   frame.style.cssText='width:100%;height:57vh;border:0;background:white;border-radius:10px';
-  content.replaceChildren(link,frame);
+  if(i===1)content.replaceChildren(link,frame);
+  else{
+   frame.removeAttribute('src');
+   const title=i===0?'AI in Video Game Development':'Building a game with Claude Code';
+   const idea=i===0?'A developer can use AI to generate parts of a landscape or decide how a computer-controlled opponent reacts. Those are two different jobs.':'The author used Claude Code to build a playable game. That made me wonder what would happen when two people tried to play at once.';
+   const test=i===0?'Would a rival know when to take cover? Would the map give it somewhere to hide?':'If I jump on one laptop, how long does it take for the jump to appear on the other?';
+   frame.srcdoc='<style>body{background:#102b43;color:#effaff;padding:6%;font:clamp(15px,2.8vw,24px)/1.45 system-ui}small{color:#ffc961;letter-spacing:.12em}h2{line-height:1.08}p{border-left:3px solid #7ee8dd;padding-left:1em}</style><small>SOURCE SUMMARY &nbsp; / &nbsp; '+label+'</small><h2>'+title+'</h2>'+idea+'<p>'+test+'</p>';
+   content.replaceChildren(link,frame);
+  }
   status(['How can AI help developers create a world?','What makes a computer-controlled character feel alive?','Could I take a single-player coding experiment online?'][i]);
  }
  function network(){
