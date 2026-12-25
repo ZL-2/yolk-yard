@@ -380,6 +380,10 @@ export function present(onExit,{view,profile,menuModel,eggWallet,rankRewards,sta
     if(index===7||index===13)transmit(u);
     const trial=index===13&&u%13<9;
     fight.draw(state,p,trial?Math.min(2.95,u%13):u,clean);
+    if(index===13){
+     const cam=view.ownerCamera;
+     cam.y+=3;cam.pitch-=.28;
+    }
     if(trial){
      const remote=state.players.find(a=>a.id==='challenger');
      if(u%13>=3)state.players.splice(state.players.indexOf(remote),1);

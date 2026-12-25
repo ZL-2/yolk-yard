@@ -68,7 +68,8 @@ export function duel(view,mode,home){
 // One flight per beat. The actor and the pieces use the same four-unit grid.
 export function ascent(state,p,base,time,view){
  const u=Math.min(time/1.16,8),n=Math.min(7,Math.floor(u)),f=u-n;
- const builds=[],x=base.x,z=base.z,y=base.y+.16;
+ const builds=[],x=base.x,z=base.z,y=base.y+22;
+ builds.push(block('launch','floor',x,y,z+2,0,0,'metal'));
  for(let i=0;i<=n;i++){
   const h=y+4*i,d=z-4*i-2,phase=u-i;
   const add=(at,type,dx,dy,dz,rot=0,mask=0)=>{
@@ -86,6 +87,6 @@ export function ascent(state,p,base,time,view){
  const lane=.62*Math.sin(u*Math.PI),hop=Math.sin(f*Math.PI);
  Object.assign(p,{x:x+lane,y:y+4*u+.22+.37*hop,z:z-4*u,yaw:-.34*Math.cos(u*Math.PI),pitch:.19*Math.sin(f*6.28),moving:u<8,vz:u<8?-3.45:0,vx:1.68*Math.cos(u*Math.PI),vy:3.45,grounded:f<.65,building:u<8,editing:f>.4&&f<.82,buildType:'stairs'});
  const end=ease((time-9.28)/2);
- view.ownerCamera={x:x+5.1+.35*lane+end*3,y:p.y+2.9+end*3,z:p.z+3.45+end*2,yaw:.98+.13*Math.sin(time*1.7),pitch:-.43-end*.14};
+ view.ownerCamera={x:x+4.4+.35*lane+end*3,y:p.y+2.9+end*3,z:p.z+3.45+end*2,yaw:.98+.13*Math.sin(time*1.7),pitch:-.49-end*.14};
  return 7*n+builds.filter(b=>b.id.startsWith("run"+n)).length;
 }
